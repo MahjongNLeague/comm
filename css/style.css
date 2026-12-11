@@ -1,0 +1,137 @@
+/* N-LEAGUE 共通テーマ・フッター・ドロワー・牌画像スタイル */
+body {
+  font-family: 'Hiragino Sans', 'Meiryo', system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.glass {
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* フッター6アイコンボタン */
+.footer-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #64748b;
+  transition: transform 0.12s ease, color 0.15s ease;
+}
+.footer-tab .tab-ico {
+  font-size: 22px;
+  line-height: 1;
+  filter: grayscale(0.4) opacity(0.75);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.footer-tab .tab-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.footer-tab.active .tab-ico {
+  filter: none;
+  transform: translateY(-2px) scale(1.12);
+}
+.footer-tab.active .tab-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 8px #38bdf8;
+}
+
+/* ドロワー内メニュー項目 */
+.drawer-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.drawer-item:hover {
+  background: rgba(30, 41, 59, 0.9);
+}
+
+/* 外部麻雀牌画像（14枚をスマホでも綺麗に表示） */
+.tile-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 52px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  user-select: none;
+}
+.tile-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.tile-wrap.tile-red-fallback {
+  box-shadow: 0 0 0 2px #ef4444, 0 2px 5px rgba(0, 0, 0, 0.35);
+}
+.tile-wrap.tile-red-fallback::after {
+  content: '赤';
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  font-size: 8px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* 画像未配置時のCSSテキスト牌フォールバック */
+.tile-text-fallback {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  border-bottom: 4px solid #16a34a;
+  font-weight: 900;
+  font-size: 13px;
+  line-height: 1.05;
+}
+.tile-man { color: #b91c1c; }
+.tile-pin { color: #1d4ed8; }
+.tile-sho { color: #15803d; }
+.tile-red { color: #dc2626; background: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%); }
+
+/* スマホ小型画面で14枚が見やすいサイズに微調整 */
+@media (max-width: 420px) {
+  .tile-wrap {
+    width: 34px;
+    height: 46px;
+  }
+}
+
+/* QRコード用白枠 */
+.qr-box {
+  display: inline-block;
+  background: #ffffff;
+  padding: 12px;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
