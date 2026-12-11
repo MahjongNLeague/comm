@@ -5,7 +5,7 @@ window.NL = window.NL || {};
 
 NL.config = {
   // ★ここにGASウェブアプリのデプロイURL（/exec で終わるURL）を設定してください
-  GAS_API_URL: 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec',
+  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbx-BT-oGcPbXwKlTKAjdn53yw3-s4_cXdhtAqHnTNBFHh7zTYAsI0Aj_laiXbdn2r8YRQ/exec',
 
   // ローカルストレージ保存キー
   STORAGE_KEYS: {
