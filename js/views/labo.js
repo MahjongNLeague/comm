@@ -149,7 +149,7 @@ NL.views.labo = {
             <div class="text-xs font-bold text-slate-300">
               あなたの1打を選択してください ${myVote ? '（タップで回答変更可）' : ''}
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
               ${(q.choices || []).map((tileCode, idx) => {
                 const pct = total ? Math.round((counts[idx] / total) * 100) : 0;
                 const isMine = myVote && myVote.choiceIndex === idx;
