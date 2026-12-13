@@ -323,7 +323,6 @@ NL.views.league = {
         const sel = p.playerId === selectedId ? 'selected' : '';
         opts.push(`<option value="${esc(p.playerId)}" ${sel}>${esc(p.name)} [${esc(t ? t.shortName : '-')}]</option>`);
       });
-      // 除籍済みメンバーが過去ログに含まれていた場合も保持
       if (selectedId && !NL.state.players.some(p => p.playerId === selectedId)) {
         opts.push(`<option value="${esc(selectedId)}" selected>（除籍済み選手: ${esc(selectedId)}）</option>`);
       }
