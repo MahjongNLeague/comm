@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE 状態管理・集計・直近スケジュール抽出・外部牌画像レンダラ
+ * N-LEAGUE 状態管理・集計・直近スケジュール抽出・外部牌画像レンダラ（Phase 0 対応版）
  */
 window.NL = window.NL || {};
 
@@ -29,12 +29,53 @@ NL.state = {
   currentTab: 'home',
   charts: {},
 
+  normalizeTags(raw) {
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) list = parsed;
+        } catch (_) {
+          list = trimmed.split(/[,、]/);
+        }
+      } else {
+        list = trimmed.split(/[,、]/);
+      }
+    }
+    const seen = {};
+    const out = [];
+    list.forEach(item => {
+      const t = String(item || '').trim().slice(0, 24);
+      if (t && !seen[t]) {
+        seen[t] = true;
+        out.push(t);
+      }
+    });
+    return out.slice(0, 10);
+  },
+
   applyBootstrap(data) {
     this.authenticated = Boolean(data.authenticated);
     if (!this.authenticated) return;
-    this.me = data.me || null;
+
+    if (data.me) {
+      this.me = {
+        ...data.me,
+        styleTags: this.normalizeTags(data.me.styleTags)
+      };
+    } else {
+      this.me = null;
+    }
+
     this.teams = data.teams || [];
-    this.players = data.players || [];
+    this.players = (data.players || []).map(p => ({
+      ...p,
+      styleTags: this.normalizeTags(p.styleTags)
+    }));
     this.matches = data.matches || [];
     this.events = data.events || [];
     this.regulations = data.regulations || [];
@@ -45,7 +86,7 @@ NL.state = {
     this.adminSettings = data.adminSettings || null;
   },
 
-  /* ==================== 参照ヘルパー ==================== */
+  /* ==================== 参照・権限ヘルパー ==================== */
   getTeam(teamId) {
     return this.teams.find(t => t.teamId === teamId) || null;
   },
@@ -61,6 +102,11 @@ NL.state = {
   isLeaderOf(teamId) {
     if (!this.me) return false;
     return this.me.isAdmin || (this.me.teamRole === 'leader' && this.me.teamId === teamId);
+  },
+
+  canEditMatches() {
+    if (!this.me) return false;
+    return Boolean(this.me.isAdmin || this.me.teamRole === 'leader');
   },
 
   getSiteBaseUrl() {
@@ -80,6 +126,58 @@ NL.state = {
 
   buildLeaderInviteUrl(token) {
     return `${this.getSiteBaseUrl()}?mode=register_leader&token=${encodeURIComponent(token)}`;
+  },
+
+  /* ==================== 日付変換・実在日付検証 ==================== */
+  todayYYYYMMDD() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  },
+
+  toYYYYMMDD(rawDate, fallbackMs) {
+    const s = String(rawDate || '').trim().replace(/\//g, '-');
+
+    // 1. YYYY-MM-DD 形式
+    const mFull = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (mFull) {
+      const y = Number(mFull[1]);
+      const mo = Number(mFull[2]);
+      const d = Number(mFull[3]);
+      if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+      const dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return '';
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    // 2. MM-DD 形式（旧データ互換・fallbackMsの年または現在年を補完）
+    const mShort = s.match(/^(\d{1,2})-(\d{1,2})$/);
+    if (mShort) {
+      const baseYear = (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs))
+        ? new Date(fallbackMs).getFullYear()
+        : new Date().getFullYear();
+      const mo = Number(mShort[1]);
+      const d = Number(mShort[2]);
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+      const dt = new Date(baseYear, mo - 1, d);
+      if (dt.getFullYear() !== baseYear || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return '';
+      return `${baseYear}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    // 3. タイムスタンプ補完
+    if (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs)) {
+      const dt = new Date(fallbackMs);
+      if (!Number.isNaN(dt.getTime())) {
+        const y = dt.getFullYear();
+        const mo = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        return `${y}-${mo}-${d}`;
+      }
+    }
+
+    return '';
   },
 
   /* ==================== リーグ・個人集計 ==================== */
@@ -167,9 +265,6 @@ NL.state = {
   },
 
   /* ==================== 直近スケジュール自動抽出 ==================== */
-  /**
-   * 今日の日付に最も近いリーグ戦予定を返す（同距離なら「当日 → 直近過去 → 直近未来」を優先）
-   */
   findNearestEvent(mode = 'league') {
     const list = this.events.filter(ev => !mode || ev.mode === mode);
     if (list.length === 0) return null;
@@ -185,7 +280,6 @@ NL.state = {
       const absA = Math.abs(aDayDiff);
       const absB = Math.abs(bDayDiff);
       if (absA !== absB) return absA - absB;
-      // 同距離なら過去・当日側を優先（対局直後の登録を想定）
       return aDayDiff - bDayDiff;
     })[0];
   },
@@ -216,11 +310,6 @@ NL.state = {
     `;
   },
 
-  /**
-   * 2段階フォールバック:
-   * 1) 赤5画像(man5r.png等)が未配置なら通常5画像(man5.png)＋赤枠バッジを試行
-   * 2) それも無ければCSSテキスト牌へ置換（画像崩れゼロ）
-   */
   handleTileImgError(imgEl, code) {
     const wrap = imgEl.parentElement;
     if (!wrap) return;
@@ -233,7 +322,6 @@ NL.state = {
       return;
     }
 
-    // テキスト牌フォールバック描画
     wrap.classList.remove('tile-red-fallback');
     let html = '';
     if (NL.config.TILE_LABELS[code]) {
