@@ -1,6 +1,7 @@
 /**
- * N-LEAGUE エンタメ寄り・雀士16タイプ性格診断モジュール
+ * N-LEAGUE エンタメ寄り・雀士16タイプ性格診断モジュール（Phase 0 対応版）
  * - 全20問（前半12問・4軸交互4段階 ＋ 後半8問・シチュエーション4択）同点ゼロ設計
+ * - 回答途中経過を sessionStorage に自動保存（誤リロード時も続きから再開可能）
  * - イラストは assets/diagnosis/{imgKey}.png を優先表示し、未配置時はSVG勝負師カードへ自動フォールバック
  * - 5項目SVGレーダーチャート（基礎ステータス＋回答パーソナライズ補正）
  * - 全16タイプ図鑑（サークル内メンバーの該当者も自動表示）
@@ -17,7 +18,6 @@ NL.views.diagnosis = {
   dexFilter: 'all',
 
   /* ==================== 1. 質問データ（全20問） ==================== */
-  // 前半12問は4軸（atk / log / stl / ort）を交互配置、後半8問はシチュエーション4択
   QUESTIONS: [
     // --- 前半：4段階評価（各軸3問・交互配置） ---
     {
@@ -357,9 +357,6 @@ NL.views.diagnosis = {
     return this.getTypeList().find(t => t.name === key || t.imgKey === key) || null;
   },
 
-  /**
-   * 現在のログインユーザーの保存済み結果（新16タイプ対応分）を取得
-   */
   getSavedResultFromMe() {
     const me = NL.state && NL.state.me;
     if (!me) return null;
@@ -385,9 +382,6 @@ NL.views.diagnosis = {
     return { type: typeObj, axes, radar, isSavedSnapshot: true };
   },
 
-  /**
-   * メンバー一覧から該当タイプの仲間を抽出
-   */
   getMembersOfType(typeObj) {
     const players = (NL.state && Array.isArray(NL.state.players)) ? NL.state.players : [];
     return players.filter(p => {
@@ -403,7 +397,7 @@ NL.views.diagnosis = {
 
   computeRadar(typeObj, axes) {
     const b = typeObj.baseStats;
-    const nAtk = axes.atk / 17; // -1 .. +1
+    const nAtk = axes.atk / 17;
     const nLog = axes.log / 17;
     const nStl = axes.stl / 17;
     const nOrt = axes.ort / 17;
@@ -435,7 +429,6 @@ NL.views.diagnosis = {
       }
     });
 
-    // 各軸は必ず奇数（-17〜+17）のため0は発生しないが、念のため >=0 をプラス側に判定
     const code =
       (axes.atk >= 0 ? '攻' : '受') +
       (axes.log >= 0 ? '理' : '勘') +
@@ -449,11 +442,6 @@ NL.views.diagnosis = {
 
   /* ==================== 5. SVGビジュアル部品（カード＆レーダーチャート） ==================== */
 
-  /**
-   * キャラビジュアル枠：
-   * 1) ./assets/diagnosis/{imgKey}.png を読み込み
-   * 2) 未配置(404)の場合は自動で下のSVG勝負師カードを表示
-   */
   renderCharacterVisual(typeObj, size = 'lg') {
     const isSm = size === 'sm';
     const imgPath = `./assets/diagnosis/${typeObj.imgKey}.png`;
@@ -505,9 +493,6 @@ NL.views.diagnosis = {
     `;
   },
 
-  /**
-   * 5項目SVGレーダーチャート（外部ライブラリ不要・即描画）
-   */
   renderRadarSvg(radar, accentColor) {
     const items = [
       { key: 'atk', label: '攻撃', val: radar.atk },
@@ -525,26 +510,22 @@ NL.views.diagnosis = {
       return [cx + maxR * ratio * Math.cos(ang), cy + maxR * ratio * Math.sin(ang)];
     };
 
-    // 目盛りポリゴン（1〜5）
     const rings = [1, 2, 3, 4, 5].map(level => {
       const pts = items.map((_, i) => pt(i, level / 5).map(n => n.toFixed(1)).join(',')).join(' ');
       return `<polygon points="${pts}" fill="none" stroke="${level === 5 ? '#475569' : '#334155'}" stroke-width="${level === 5 ? 1.4 : 0.9}" />`;
     }).join('');
 
-    // 放射軸
     const spokes = items.map((_, i) => {
       const [x, y] = pt(i, 1);
       return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#334155" stroke-width="0.9" />`;
     }).join('');
 
-    // データ領域
     const dataCoords = items.map((it, i) => pt(i, Math.max(0.1, Math.min(1, it.val / 5))));
     const dataPoly = dataCoords.map(c => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
     const dots = dataCoords.map(c =>
       `<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="4" fill="#fbbf24" stroke="#0f172a" stroke-width="1.5" />`
     ).join('');
 
-    // ラベル＆数値
     const labels = items.map((it, i) => {
       const [lx, ly] = pt(i, 1.24);
       const anchor = Math.abs(lx - cx) < 10 ? 'middle' : (lx > cx ? 'start' : 'end');
@@ -596,8 +577,37 @@ NL.views.diagnosis = {
     }).join('');
   },
 
-  /* ==================== 6. メイン描画（親ビュー互換） ==================== */
+  /* ==================== 6. 途中経過保持＆メイン描画 ==================== */
+  saveDraft() {
+    try {
+      sessionStorage.setItem('nl_diag_draft', JSON.stringify({
+        mode: this.mode,
+        currentIdx: this.currentIdx,
+        answers: this.answers
+      }));
+    } catch (_) {}
+  },
+
+  clearDraft() {
+    try { sessionStorage.removeItem('nl_diag_draft'); } catch (_) {}
+  },
+
+  restoreDraftIfNeeded() {
+    if (this.mode !== 'title' || this.answers.length > 0) return;
+    try {
+      const raw = sessionStorage.getItem('nl_diag_draft');
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d && d.mode === 'quiz' && Array.isArray(d.answers)) {
+        this.mode = 'quiz';
+        this.currentIdx = Math.max(0, Math.min(this.QUESTIONS.length - 1, Number(d.currentIdx) || 0));
+        this.answers = d.answers;
+      }
+    } catch (_) {}
+  },
+
   render(targetEl) {
+    this.restoreDraftIfNeeded();
     const html = `<div id="nl-diag-root" class="space-y-4">${this.buildInnerHtml()}</div>`;
     if (targetEl && typeof targetEl === 'object') {
       targetEl.innerHTML = html;
@@ -1026,11 +1036,13 @@ NL.views.diagnosis = {
     this.mode = 'quiz';
     this.currentIdx = 0;
     this.answers = [];
+    this.saveDraft();
     this.rerender();
   },
 
   goTitle() {
     this.mode = 'title';
+    this.clearDraft();
     this.rerender();
   },
 
@@ -1065,10 +1077,12 @@ NL.views.diagnosis = {
     this.answers[this.currentIdx] = val;
     if (this.currentIdx + 1 < this.QUESTIONS.length) {
       this.currentIdx++;
+      this.saveDraft();
       this.rerender();
     } else {
       this.lastResult = this.calculateResult();
       this.mode = 'result';
+      this.clearDraft();
       this.rerender();
     }
   },
@@ -1076,8 +1090,10 @@ NL.views.diagnosis = {
   prevQuestion() {
     if (this.currentIdx <= 0) {
       this.mode = 'title';
+      this.clearDraft();
     } else {
       this.currentIdx--;
+      this.saveDraft();
     }
     this.rerender();
   },
@@ -1099,7 +1115,7 @@ NL.views.diagnosis = {
     };
 
     try {
-      await NL.api.post('updatePlayerPersonality', {
+      const updated = await NL.api.post('updateMyPersonality', {
         playerId: me.playerId,
         personalityType: res.type.name,
         personalityScores: payloadScores,
@@ -1109,11 +1125,17 @@ NL.views.diagnosis = {
       // ローカル状態へ即時反映
       me.personalityType = res.type.name;
       me.personalityScores = payloadScores;
+      if (updated && Array.isArray(updated.styleTags)) {
+        me.styleTags = updated.styleTags;
+      }
       if (Array.isArray(NL.state.players)) {
         const target = NL.state.players.find(p => p.playerId === me.playerId);
         if (target) {
           target.personalityType = res.type.name;
           target.personalityScores = payloadScores;
+          if (updated && Array.isArray(updated.styleTags)) {
+            target.styleTags = updated.styleTags;
+          }
         }
       }
 
