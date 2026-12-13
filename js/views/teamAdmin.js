@@ -1,10 +1,44 @@
 /**
- * N-LEAGUE 交流・ディレクトリ・レギュレーション・プロフィール・リーダー/管理者コンソール
+ * N-LEAGUE 交流・ディレクトリ・レギュレーション・プロフィール・リーダー/管理者コンソール（Phase 0 対応版）
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
 
 NL.views.teamAdmin = {
+  /* ==================== 共通ヘルパー ==================== */
+  normalizeTags(raw) {
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) list = parsed;
+        } catch (_) {
+          list = trimmed.split(/[,、]/);
+        }
+      } else {
+        list = trimmed.split(/[,、]/);
+      }
+    }
+    const seen = {};
+    const out = [];
+    list.forEach(item => {
+      const t = String(item || '').trim().slice(0, 24);
+      if (t && !seen[t]) {
+        seen[t] = true;
+        out.push(t);
+      }
+    });
+    return out.slice(0, 10);
+  },
+
+  normalizeCompareName(name) {
+    return String(name || '').replace(/[\s\u3000]+/g, '').toLowerCase();
+  },
+
   /* ==================== 1. 交流（LINEオープンチャット） ==================== */
   renderCommunity() {
     const el = document.getElementById('tab-community');
@@ -123,23 +157,26 @@ NL.views.teamAdmin = {
                         class="text-[11px] font-bold text-cyan-400 hover:underline">✏️ チーム編集</button>
                     ` : ''}
                   </div>
-                  ${members.map(p => `
-                    <button type="button" onclick="NL.views.teamAdmin.openPlayerDetailModal('${esc(p.playerId)}')"
-                      class="w-full text-left p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 transition">
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-1.5">
-                          <span class="font-bold text-xs sm:text-sm text-white truncate">${esc(p.name)}</span>
-                          ${p.teamRole === 'leader' ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">LEADER</span>' : ''}
-                          ${p.isAdmin ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">ADMIN</span>' : ''}
+                  ${members.map(p => {
+                    const tags = this.normalizeTags(p.styleTags);
+                    return `
+                      <button type="button" onclick="NL.views.teamAdmin.openPlayerDetailModal('${esc(p.playerId)}')"
+                        class="w-full text-left p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 transition">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5">
+                            <span class="font-bold text-xs sm:text-sm text-white truncate">${esc(p.name)}</span>
+                            ${p.teamRole === 'leader' ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">LEADER</span>' : ''}
+                            ${p.isAdmin ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">ADMIN</span>' : ''}
+                          </div>
+                          <div class="flex flex-wrap gap-1 mt-1">
+                            ${p.personalityType ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">🔮 ${esc(p.personalityType)}</span>` : ''}
+                            ${tags.map(tag => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">#${esc(tag)}</span>`).join('')}
+                          </div>
                         </div>
-                        <div class="flex flex-wrap gap-1 mt-1">
-                          ${p.personalityType ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">🔮 ${esc(p.personalityType)}</span>` : ''}
-                          ${(p.styleTags || []).map(tag => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">#${esc(tag)}</span>`).join('')}
-                        </div>
-                      </div>
-                      <span class="text-xs text-slate-500 shrink-0">›</span>
-                    </button>
-                  `).join('') || '<p class="text-xs text-slate-500">まだメンバーがいません。</p>'}
+                        <span class="text-xs text-slate-500 shrink-0">›</span>
+                      </button>
+                    `;
+                  }).join('') || '<p class="text-xs text-slate-500">まだメンバーがいません。</p>'}
                 </div>
               </div>
             `;
@@ -566,7 +603,7 @@ NL.views.teamAdmin = {
     `;
   },
 
-  /* ==================== モーダル群（プロフィール・チーム・選手・QR） ==================== */
+  /* ==================== モーダル群（プロフィール・PIN変更・チーム・選手・QR） ==================== */
 
   openMyProfileModal() {
     const me = NL.state.me;
@@ -574,49 +611,160 @@ NL.views.teamAdmin = {
     const esc = NL.state.esc;
     const directUrl = NL.state.buildDirectAccessUrl();
 
+    // state.me と state.players の両方から確実に既存タグを復元（初回編集時の消失防止）
+    const meInPlayers = NL.state.getPlayer ? NL.state.getPlayer(me.playerId) : null;
+    const resolvedTags = this.normalizeTags(
+      (me.styleTags && me.styleTags.length > 0)
+        ? me.styleTags
+        : (meInPlayers && meInPlayers.styleTags ? meInPlayers.styleTags : me.styleTags)
+    );
+    me.styleTags = resolvedTags;
+    if (meInPlayers) meInPlayers.styleTags = resolvedTags;
+
     NL.ui.openModal('✏️ マイプロフィール編集', `
-      <form onsubmit="NL.views.teamAdmin.submitMyProfile(event)" class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold text-slate-300 mb-1">表示名 *</label>
-          <input id="my-prof-name" required value="${esc(me.name)}"
-            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold text-slate-300 mb-1">雀風タグ（カンマ区切り）</label>
-          <input id="my-prof-tags" value="${esc((me.styleTags || []).join(', '))}" placeholder="例：攻撃型, 門前派"
-            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
-        </div>
-        <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1 text-xs">
-          <div class="text-slate-400">登録済み 雀魂ID / 誕生日：<strong class="text-white font-mono">${esc(me.jantamaId)}</strong></div>
-          <p class="text-[11px] text-slate-500">※雀魂IDの変更はチームリーダーまたは管理者へ、4桁PINの初期化（0000）は管理者へご依頼ください。</p>
-        </div>
-        <button type="submit" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm">
-          プロフィールを更新する
-        </button>
-        <div class="pt-3 border-t border-slate-800 space-y-2">
+      <div class="space-y-5">
+        <!-- 1. 基本プロフィール編集 -->
+        <form onsubmit="NL.views.teamAdmin.submitMyProfile(event)" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">表示名 *</label>
+            <input id="my-prof-name" required value="${esc(me.name)}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">雀風タグ（カンマ区切り）</label>
+            <input id="my-prof-tags" value="${esc(resolvedTags.join(', '))}" placeholder="例：攻撃型, 門前派"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+          </div>
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1 text-xs">
+            <div class="text-slate-400">登録済み ID（8〜9桁）：<strong class="text-white font-mono">${esc(me.jantamaId)}</strong></div>
+            <p class="text-[11px] text-slate-500">※雀魂IDの変更はチームリーダーまたは管理者へご依頼ください。</p>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm">
+            プロフィールを更新する
+          </button>
+        </form>
+
+        <!-- 2. 本人による4桁PIN変更 -->
+        <form onsubmit="NL.views.teamAdmin.submitChangePin(event)" class="pt-4 border-t border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-black text-amber-300">🔐 ログイン用4桁PINの変更</div>
+            ${me.pinResetRequired ? '<span class="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">現在: 0000（要変更）</span>' : ''}
+          </div>
+          ${me.pinResetRequired ? `
+            <p class="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+              PINが初期化されています。「現在のPIN」に <strong class="font-mono">0000</strong> を入力し、新しい4桁PINへ変更してください。
+            </p>
+          ` : ''}
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">現在のPIN</label>
+              <input id="my-pin-cur" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}"
+                placeholder="${me.pinResetRequired ? '0000' : '4桁'}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-sm text-center text-white font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">新しいPIN</label>
+              <input id="my-pin-new" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}"
+                placeholder="0000以外"
+                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-sm text-center text-white font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">新しいPIN(確認)</label>
+              <input id="my-pin-conf" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}"
+                placeholder="再入力"
+                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-sm text-center text-white font-mono" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-black">
+            4桁PINを変更する
+          </button>
+        </form>
+
+        <!-- 3. 専用ダイレクトアクセスURL -->
+        <div class="pt-4 border-t border-slate-800 space-y-2">
           <div class="text-xs font-bold text-emerald-300">🔑 あなたの専用ダイレクトアクセスURL</div>
           <button type="button" onclick="NL.api.copyText('${esc(directUrl)}', '専用アクセスURLをコピーしました！')"
-            class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">
+            class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">
             📋 専用アクセスURLをコピー
           </button>
         </div>
-      </form>
+      </div>
     `);
   },
 
   async submitMyProfile(e) {
     e.preventDefault();
+    const me = NL.state.me;
     const name = document.getElementById('my-prof-name').value.trim();
-    const styleTags = document.getElementById('my-prof-tags').value.split(/[,、]/).map(s => s.trim()).filter(Boolean);
+    if (!name) {
+      NL.api.toast('表示名を入力してください。', 'error');
+      return;
+    }
+
+    // 表示名の重複事前チェック（自分自身は除外）
+    const normNew = this.normalizeCompareName(name);
+    const dup = (NL.state.players || []).some(p =>
+      p.playerId !== me.playerId && this.normalizeCompareName(p.name) === normNew
+    );
+    if (dup) {
+      NL.api.toast('同じ表示名のメンバーがすでに登録されています。別の表示名を入力してください。', 'error');
+      return;
+    }
+
+    const styleTags = this.normalizeTags(document.getElementById('my-prof-tags').value);
     try {
       const updated = await NL.api.post('updateMyProfile', { name, styleTags }, 'プロフィールを更新中...');
       NL.state.me.name = updated.name;
-      NL.state.me.styleTags = updated.styleTags;
+      NL.state.me.styleTags = this.normalizeTags(updated.styleTags);
       const p = NL.state.getPlayer(NL.state.me.playerId);
-      if (p) { p.name = updated.name; p.styleTags = updated.styleTags; }
+      if (p) {
+        p.name = updated.name;
+        p.styleTags = NL.state.me.styleTags;
+      }
       NL.ui.closeModal();
       NL.main.renderAll();
       NL.api.toast('プロフィールを更新しました！');
+    } catch (err) {
+      NL.api.toast(err.message, 'error');
+    }
+  },
+
+  async submitChangePin(e) {
+    e.preventDefault();
+    const currentPin = document.getElementById('my-pin-cur').value.trim();
+    const newPin = document.getElementById('my-pin-new').value.trim();
+    const confirmPin = document.getElementById('my-pin-conf').value.trim();
+
+    if (!/^\d{4}$/.test(currentPin)) {
+      NL.api.toast('現在の4桁PINを半角数字で入力してください。', 'error');
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      NL.api.toast('新しい4桁PINを半角数字で入力してください。', 'error');
+      return;
+    }
+    if (newPin === '0000') {
+      NL.api.toast('「0000」以外の4桁PINを設定してください。', 'error');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      NL.api.toast('新しいPIN（確認）が一致しません。', 'error');
+      return;
+    }
+    if (currentPin === newPin) {
+      NL.api.toast('現在と異なる4桁PINを入力してください。', 'error');
+      return;
+    }
+
+    try {
+      await NL.api.post('changeMyPin', { currentPin, newPin, confirmPin }, 'PINを変更中...');
+      if (NL.state.me) NL.state.me.pinResetRequired = false;
+      const p = NL.state.getPlayer(NL.state.me.playerId);
+      if (p) p.pinResetRequired = false;
+      document.getElementById('my-pin-cur').value = '';
+      document.getElementById('my-pin-new').value = '';
+      document.getElementById('my-pin-conf').value = '';
+      NL.api.toast('ログイン用4桁PINを変更しました！');
     } catch (err) {
       NL.api.toast(err.message, 'error');
     }
@@ -630,6 +778,8 @@ NL.views.teamAdmin = {
     const leagueStat = NL.state.computeStats('league').playersStats.find(x => x.playerId === playerId);
     const casualStat = NL.state.computeStats('casual').playersStats.find(x => x.playerId === playerId);
     const canEdit = NL.state.isLeaderOf(p.teamId);
+    const tags = this.normalizeTags(p.styleTags);
+    const sc = p.personalityScores || {};
 
     NL.ui.openModal('👤 選手プロフィール', `
       <div class="space-y-4">
@@ -648,15 +798,19 @@ NL.views.teamAdmin = {
         </div>
 
         ${p.personalityType ? `
-          <div class="p-3 rounded-xl bg-purple-500/15 border border-purple-500/30 text-xs text-purple-200">
-            🔮 麻雀性格診断：<strong class="text-white text-sm ml-1">${esc(p.personalityType)}</strong>
+          <div class="p-3 rounded-xl bg-purple-500/15 border border-purple-500/30 text-xs text-purple-200 space-y-1">
+            <div>
+              🔮 麻雀性格診断：<strong class="text-white text-sm ml-1">${esc(p.personalityType)}</strong>
+              ${sc.work ? `<span class="text-[11px] text-purple-300 ml-1">（${esc(sc.work)}）</span>` : ''}
+            </div>
+            ${sc.code ? `<div class="text-[11px] font-mono text-cyan-300">タイプ軸：${esc(String(sc.code).split('').join(' × '))}</div>` : ''}
           </div>
         ` : ''}
 
         <div>
           <div class="text-xs font-bold text-slate-400 mb-1.5">雀風タグ</div>
           <div class="flex flex-wrap gap-1.5">
-            ${(p.styleTags || []).map(tag => `<span class="text-xs px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-200">#${esc(tag)}</span>`).join('') || '<span class="text-xs text-slate-500">なし</span>'}
+            ${tags.map(tag => `<span class="text-xs px-2.5 py-0.5 rounded-lg bg-slate-800 text-slate-200">#${esc(tag)}</span>`).join('') || '<span class="text-xs text-slate-500">なし</span>'}
           </div>
         </div>
 
@@ -743,6 +897,7 @@ NL.views.teamAdmin = {
     if (!p) return;
     const esc = NL.state.esc;
     const isAdmin = Boolean(NL.state.me && NL.state.me.isAdmin);
+    const tags = this.normalizeTags(p.styleTags);
     const teamOpts = NL.state.teams.map(t =>
       `<option value="${esc(t.teamId)}" ${t.teamId === p.teamId ? 'selected' : ''}>${esc(t.icon)} ${esc(t.name)}</option>`
     ).join('');
@@ -754,14 +909,14 @@ NL.views.teamAdmin = {
           <input id="em-name" required value="${esc(p.name)}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-300 mb-1">雀魂ID（8〜9桁）または誕生日（4〜8桁）*</label>
-          <input id="em-jid" type="text" inputmode="numeric" pattern="\\d{4,9}" required value="${esc(p.jantamaId)}"
+          <label class="block text-xs font-bold text-slate-300 mb-1">雀魂ID（または任意の8〜9桁の数字）*</label>
+          <input id="em-jid" type="text" inputmode="numeric" maxlength="9" pattern="\\d{8,9}" required value="${esc(p.jantamaId)}"
             class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono" />
-          <p class="text-[11px] text-slate-400 mt-1">※誕生日登録から雀魂IDへ移行する場合もこちらから更新できます。</p>
+          <p class="text-[11px] text-slate-400 mt-1">※半角数字8〜9桁（非公開・未プレイ時は生年月日8桁など重複しない数字）</p>
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-300 mb-1">雀風タグ（カンマ区切り）</label>
-          <input id="em-tags" value="${esc((p.styleTags || []).join(', '))}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+          <input id="em-tags" value="${esc(tags.join(', '))}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
         </div>
         ${isAdmin ? `
           <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
@@ -787,11 +942,40 @@ NL.views.teamAdmin = {
 
   async submitMemberEdit(e, playerId) {
     e.preventDefault();
+    const name = document.getElementById('em-name').value.trim();
+    const jantamaId = document.getElementById('em-jid').value.trim();
+
+    if (!name) {
+      NL.api.toast('選手名を入力してください。', 'error');
+      return;
+    }
+    if (!/^\d{8,9}$/.test(jantamaId)) {
+      NL.api.toast('雀魂ID、または任意の8〜9桁の半角数字を入力してください。', 'error');
+      return;
+    }
+
+    const normNew = this.normalizeCompareName(name);
+    const dupName = (NL.state.players || []).some(p =>
+      p.playerId !== playerId && this.normalizeCompareName(p.name) === normNew
+    );
+    if (dupName) {
+      NL.api.toast('同じ表示名のメンバーがすでに登録されています。', 'error');
+      return;
+    }
+
+    const dupId = (NL.state.players || []).some(p =>
+      p.playerId !== playerId && String(p.jantamaId).trim() === jantamaId
+    );
+    if (dupId) {
+      NL.api.toast('このID（8〜9桁の数字）はすでに別のメンバーに使用されています。', 'error');
+      return;
+    }
+
     const payload = {
       playerId,
-      name: document.getElementById('em-name').value.trim(),
-      jantamaId: document.getElementById('em-jid').value.trim(),
-      styleTags: document.getElementById('em-tags').value.split(/[,、]/).map(s => s.trim()).filter(Boolean)
+      name,
+      jantamaId,
+      styleTags: this.normalizeTags(document.getElementById('em-tags').value)
     };
     const teamSel = document.getElementById('em-team');
     const roleSel = document.getElementById('em-role');
