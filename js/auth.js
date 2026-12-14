@@ -1,6 +1,7 @@
 /**
- * N-LEAGUE 認証・招待登録・セッション制御モジュール（Phase 0 対応版）
+ * N-LEAGUE 認証・招待登録・セッション制御モジュール（Phase 1-1 対応版）
  * - ダイレクトアクセスURL (?u=...) / 招待登録URL (?join=... / ?mode=...) ルーティング
+ * - ログイン中端末で別アカウントの有効な ?u=... を開いた際の確認ダイアログ（誤切替防止）
  * - ログイン中端末での招待URLアクセス警告＆エラー時セッション維持
  * - 雀魂ID（または任意の8〜9桁半角数字）厳格化＆公開案内
  * - PIN初期化（0000）後の強制PIN再設定モーダル
@@ -9,6 +10,7 @@ window.NL = window.NL || {};
 
 NL.auth = {
   _hasActiveSessionOnInvite: false,
+  _pendingSwitchToken: '',
 
   cleanUrlQuery() {
     if (window.history && typeof window.history.replaceState === 'function') {
@@ -64,6 +66,7 @@ NL.auth = {
 
   goNormalTop() {
     this._hasActiveSessionOnInvite = false;
+    this._pendingSwitchToken = '';
     this.cleanUrlQuery();
     if (NL.api.getUserToken()) {
       NL.main.boot();
@@ -77,10 +80,20 @@ NL.auth = {
     const qs = new URLSearchParams(location.search);
 
     // 1. ダイレクトアクセスURL (?u=userToken)
-    const directToken = qs.get('u');
-    if (directToken) {
-      NL.api.setUserToken(directToken.trim());
+    const directTokenRaw = qs.get('u');
+    if (directTokenRaw) {
+      const directToken = directTokenRaw.trim();
+      const existingToken = NL.api.getUserToken();
       this.cleanUrlQuery();
+
+      // すでに別アカウントでログイン中の端末で異なる ?u=... を開いた場合
+      if (existingToken && directToken && existingToken !== directToken) {
+        return await this.handleAccountSwitchPrompt(existingToken, directToken);
+      }
+
+      if (directToken) {
+        NL.api.setUserToken(directToken);
+      }
     }
 
     // 2. 招待登録URL
@@ -131,6 +144,73 @@ NL.auth = {
       this.showGateError(err.message);
       return false;
     }
+  },
+
+  /**
+   * 別アカウントログイン中に有効な ?u=... を開いたときの切替確認
+   */
+  async handleAccountSwitchPrompt(existingToken, newToken) {
+    try {
+      const probe = await NL.api.get('bootstrap', { userToken: newToken }, 'アクセスリンクを確認中...');
+      if (!probe.authenticated || !probe.me) {
+        // 無効な ?u=... なら元のログインセッションをそのまま維持
+        NL.api.toast('アクセスリンクが無効だったため、元のアカウントのまま起動します。', 'error');
+        return await this.bootWithToken(existingToken);
+      }
+
+      const esc = NL.state.esc;
+      const targetName = probe.me.name || '別メンバー';
+      this._pendingSwitchToken = newToken;
+
+      this.showGate(`
+        <div class="space-y-4 text-center">
+          <div class="text-3xl">🔄</div>
+          <h2 class="text-base font-black text-white">アカウントを切り替えますか？</h2>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            この端末はすでに別のアカウントでログイン中です。<br>
+            開いた専用リンクのアカウント（<strong class="text-cyan-300">${esc(targetName)}</strong> さん）へ切り替えますか？
+          </p>
+          <div class="space-y-2 pt-1">
+            <button type="button" onclick="NL.auth.confirmAccountSwitch()"
+              class="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white text-xs font-black shadow-lg">
+              ${esc(targetName)} さんに切り替える
+            </button>
+            <button type="button" onclick="NL.auth.goNormalTop()"
+              class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700">
+              元のアカウントのまま戻る
+            </button>
+          </div>
+        </div>
+      `, false);
+      return false;
+    } catch (_) {
+      return await this.bootWithToken(existingToken);
+    }
+  },
+
+  async confirmAccountSwitch() {
+    if (!this._pendingSwitchToken) {
+      this.goNormalTop();
+      return;
+    }
+    NL.api.setUserToken(this._pendingSwitchToken);
+    this._pendingSwitchToken = '';
+    await NL.main.boot();
+  },
+
+  async bootWithToken(token) {
+    const data = await NL.api.get('bootstrap', { userToken: token }, 'N-LEAGUE 読み込み中...');
+    if (!data.authenticated) {
+      NL.api.setUserToken('');
+      this.showLoginView('保存されたアクセス情報が無効になりました。再度ログインしてください。');
+      return false;
+    }
+    NL.state.applyBootstrap(data);
+    this.showAppShell();
+    if (NL.state.me && NL.state.me.pinResetRequired) {
+      this.showForcePinResetModal();
+    }
+    return true;
   },
 
   /* ==================== 1. 再アクセス（ログイン）画面 ==================== */
