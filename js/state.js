@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE 状態管理・集計・直近スケジュール抽出・外部牌画像レンダラ（Phase 0 対応版）
+ * N-LEAGUE 状態管理・集計・直近スケジュール抽出・出欠管理・外部牌画像レンダラ（Phase 1 バッチA）
  */
 window.NL = window.NL || {};
 
@@ -77,7 +77,10 @@ NL.state = {
       styleTags: this.normalizeTags(p.styleTags)
     }));
     this.matches = data.matches || [];
-    this.events = data.events || [];
+    this.events = (data.events || []).map(ev => ({
+      ...ev,
+      attendances: Array.isArray(ev.attendances) ? ev.attendances : []
+    }));
     this.regulations = data.regulations || [];
     this.nanikiruQuestions = data.nanikiruQuestions || [];
     this.nanikiruVotes = data.nanikiruVotes || [];
@@ -140,7 +143,6 @@ NL.state = {
   toYYYYMMDD(rawDate, fallbackMs) {
     const s = String(rawDate || '').trim().replace(/\//g, '-');
 
-    // 1. YYYY-MM-DD 形式
     const mFull = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
     if (mFull) {
       const y = Number(mFull[1]);
@@ -152,7 +154,6 @@ NL.state = {
       return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
 
-    // 2. MM-DD 形式（旧データ互換・fallbackMsの年または現在年を補完）
     const mShort = s.match(/^(\d{1,2})-(\d{1,2})$/);
     if (mShort) {
       const baseYear = (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs))
@@ -166,7 +167,6 @@ NL.state = {
       return `${baseYear}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
 
-    // 3. タイムスタンプ補完
     if (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs)) {
       const dt = new Date(fallbackMs);
       if (!Number.isNaN(dt.getTime())) {
@@ -225,7 +225,6 @@ NL.state = {
       Object.values(teamMap).forEach(t => t.history.push(t.totalPt));
     });
 
-    // 運営チーム(t_admin)は試合数0なら順位表末尾へ回す（試合があれば通常集計）
     const teamsRanked = Object.values(teamMap).sort((a, b) => {
       if (a.teamId === 't_admin' && a.games === 0 && !(b.teamId === 't_admin' && b.games === 0)) return 1;
       if (b.teamId === 't_admin' && b.games === 0 && !(a.teamId === 't_admin' && a.games === 0)) return -1;
@@ -244,7 +243,6 @@ NL.state = {
   },
 
   calculateMatchPoints(entries) {
-    // 25,000点持ち / 30,000点返し / ウマ10-30 / オカ+20（同点折半）
     const baseUmaOka = [50, 10, -10, -30];
     const sorted = entries.map((e, i) => ({ ...e, origIdx: i })).sort((a, b) => b.score - a.score);
 
@@ -264,24 +262,31 @@ NL.state = {
     return sorted;
   },
 
-  /* ==================== 直近スケジュール自動抽出 ==================== */
+  /* ==================== 直近スケジュール自動抽出（1-2 未来優先＆other補完） ==================== */
+  getSchedulableEvents(mode = 'league') {
+    const all = [...this.events].sort((a, b) => a.startMs - b.startMs);
+    const exact = all.filter(ev => ev.mode === mode);
+    if (exact.length > 0) return exact;
+    // 指定種別が0件の場合は「その他(other)」予定も候補にフォールバック
+    const others = all.filter(ev => ev.mode === 'other');
+    return others.length > 0 ? others : all;
+  },
+
   findNearestEvent(mode = 'league') {
-    const list = this.events.filter(ev => !mode || ev.mode === mode);
+    const list = this.getSchedulableEvents(mode);
     if (list.length === 0) return null;
 
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const todayMs = todayStart.getTime();
-    const dayMs = 24 * 60 * 60 * 1000;
 
-    return [...list].sort((a, b) => {
-      const aDayDiff = Math.floor((a.startMs - todayMs) / dayMs);
-      const bDayDiff = Math.floor((b.startMs - todayMs) / dayMs);
-      const absA = Math.abs(aDayDiff);
-      const absB = Math.abs(bDayDiff);
-      if (absA !== absB) return absA - absB;
-      return aDayDiff - bDayDiff;
-    })[0];
+    // 1) 当日以降の直近未来予定を最優先で選択
+    const future = list.filter(ev => (ev.endMs || ev.startMs) >= todayMs).sort((a, b) => a.startMs - b.startMs);
+    if (future.length > 0) return future[0];
+
+    // 2) 未来予定がなければ直近の過去予定を選択
+    const past = [...list].sort((a, b) => b.startMs - a.startMs);
+    return past[0] || null;
   },
 
   /* ==================== 外部麻雀牌画像レンダラ ==================== */
