@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE アプリ起動・ナビゲーション・ドロワー・モーダル制御
+ * N-LEAGUE アプリ起動・ナビゲーション・ドロワー・モーダル制御（Phase 1-9 対応版）
  */
 window.NL = window.NL || {};
 
@@ -12,9 +12,12 @@ NL.ui = {
     const target = document.getElementById('tab-' + tab);
     if (target) target.classList.remove('hidden');
 
-    // フッター6アイコンのアクティブ状態更新
+    // フッター6タブのアクティブ状態更新
     document.querySelectorAll('.footer-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tab === tab);
+      const isActive = btn.dataset.tab === tab;
+      btn.classList.toggle('active', isActive);
+      btn.classList.toggle('text-cyan-400', isActive);
+      btn.classList.toggle('text-slate-400', !isActive);
     });
 
     this.closeDrawer();
@@ -152,7 +155,6 @@ NL.main = {
         return;
       }
       NL.state.applyBootstrap(data);
-      this.updateHeader();
       this.renderAll();
       NL.api.toast('最新データを読み込みました');
     } catch (err) {
@@ -169,6 +171,7 @@ NL.main = {
   },
 
   renderAll() {
+    this.updateHeader();
     NL.views.home.render();
     NL.views.league.render();
     NL.views.score.render();
