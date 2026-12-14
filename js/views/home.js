@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE ホーム（マイダッシュボード）画面
+ * N-LEAGUE ホーム（マイダッシュボード）画面（Phase 1-9 対応版）
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
@@ -16,15 +16,26 @@ NL.views.home = {
     const leagueStats = NL.state.computeStats('league');
     const casualStats = NL.state.computeStats('casual');
 
-    // 自チームの順位と首位・上位との差
-    const myTeamIdx = leagueStats.teamsRanked.findIndex(t => t.teamId === me.teamId);
-    const myTeamStat = myTeamIdx >= 0 ? leagueStats.teamsRanked[myTeamIdx] : null;
-    const leaderTeam = leagueStats.teamsRanked[0] || null;
+    // 0名チームを除外し、同点同順位でランク算出
+    const activeTeams = leagueStats.teamsRanked.filter(t =>
+      NL.state.players.some(p => p.teamId === t.teamId) || t.games > 0
+    );
+    let prevPt = null;
+    let prevRank = 1;
+    const rankedTeams = activeTeams.map((t, idx) => {
+      const rank = (prevPt !== null && t.totalPt === prevPt) ? prevRank : (idx + 1);
+      prevPt = t.totalPt;
+      prevRank = rank;
+      return { ...t, rank };
+    });
+
+    const myTeamStat = rankedTeams.find(t => t.teamId === me.teamId) || null;
+    const leaderTeam = rankedTeams[0] || null;
     let diffText = '-';
     if (myTeamStat && leaderTeam) {
-      if (myTeamIdx === 0) {
-        const second = leagueStats.teamsRanked[1];
-        diffText = second ? `2位と +${NL.state.round1(myTeamStat.totalPt - second.totalPt).toFixed(1)}pt` : '暫定首位';
+      if (myTeamStat.rank === 1) {
+        const nextTeam = rankedTeams.find(t => t.rank > 1);
+        diffText = nextTeam ? `2位と +${NL.state.round1(myTeamStat.totalPt - nextTeam.totalPt).toFixed(1)}pt` : '暫定首位';
       } else {
         diffText = `首位まで ${NL.state.round1(leaderTeam.totalPt - myTeamStat.totalPt).toFixed(1)}pt`;
       }
@@ -40,11 +51,12 @@ NL.views.home = {
       ? NL.state.nanikiruVotes.find(v => v.questionId === latestQ.questionId && v.playerId === me.playerId)
       : null;
 
-    // 今後・本日の直近スケジュール（最大2件）
-    const nowStart = new Date();
-    nowStart.setHours(0, 0, 0, 0);
+    // 今後・本日の直近スケジュール（終了時刻基準で最大2件）
+    const nowMs = Date.now();
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
     const upcomingEvents = NL.state.events
-      .filter(ev => ev.startMs >= nowStart.getTime())
+      .filter(ev => ev.timeRange === '終日' ? ev.startMs >= todayStart.getTime() : (Number(ev.endMs) || Number(ev.startMs) || 0) >= nowMs)
       .sort((a, b) => a.startMs - b.startMs)
       .slice(0, 2);
 
@@ -78,7 +90,7 @@ NL.views.home = {
           <div class="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-slate-800/90 text-center">
             <div class="p-2 rounded-xl bg-slate-900/75">
               <div class="text-[10px] text-slate-400">現在順位</div>
-              <div class="text-xl font-black text-white mt-0.5">${myTeamIdx >= 0 ? `${myTeamIdx + 1}<span class="text-xs font-bold text-slate-400 ml-0.5">位</span>` : '-'}</div>
+              <div class="text-xl font-black text-white mt-0.5">${myTeamStat ? `${myTeamStat.rank}<span class="text-xs font-bold text-slate-400 ml-0.5">位</span>` : '-'}</div>
             </div>
             <div class="p-2 rounded-xl bg-slate-900/75">
               <div class="text-[10px] text-slate-400">チームPt</div>
@@ -142,7 +154,7 @@ NL.views.home = {
             </div>
             <div class="p-2 rounded-xl bg-slate-900/75">
               <div class="text-[10px] text-slate-400">交流戦</div>
-              <div class="text-sm font-black text-slate-200 mt-0.5">${myCasual.games}半荘</div>
+              <div class="text-sm font-black text-slate-200 mt-0.5">${myCasual.games}対局</div>
             </div>
           </div>
 
@@ -266,7 +278,7 @@ NL.views.home = {
           <span class="text-[10px] text-slate-400 shrink-0">${esc(m.date)} ・ ${esc(m.venue)}</span>
         </div>
         <div class="divide-y divide-slate-800/70">${rows}</div>
-        ${m.comment ? `<p class="text-[11px] text-slate-300 bg-slate-800/60 rounded-lg px-2.5 py-1.5">💬 ${esc(m.comment)}</p>` : ''}
+        ${m.comment ? `<p class="text-[11px] text-slate-300 bg-slate-800/60 rounded-lg px-2.5 py-1.5 whitespace-pre-line break-words leading-relaxed">💬 ${esc(m.comment)}</p>` : ''}
         ${m.paifuUrl ? `<a href="${esc(m.paifuUrl)}" target="_blank" rel="noopener" class="inline-block text-[11px] text-cyan-400 hover:underline">🔗 牌譜を見る</a>` : ''}
       </div>
     `;
