@@ -1,11 +1,13 @@
 /**
- * N-LEAGUE 30秒スコア入力画面（Phase 1 バッチA：1-2〜1-7 対応版）
+ * N-LEAGUE 30秒スコア入力画面（Phase 0 + Phase 1 全反映・完全版）
+ * - 0-3: YYYY-MM-DD 実在日付検証・空白タイトル禁止・手入力時のスケジュール連動解除
  * - 1-2: スケジュール連動改善（未来優先自動選択・fullDate反映）＋カレンダーからの直行プリセット
- * - 1-3: 4人目の素点自動補完（残り点数ワンタップ計算）
+ * - 1-3: 4人目の素点自動補完（残り点数自動計算＆ワンタップ補完）
  * - 1-4: 「同じ面子で次局」ボタン（直前対局の面子・タイトルを即座に引き継ぎ）
  * - 1-5: 下書き自動保存（localStorage）＋通信失敗時の送信キュー＆再送バナー
  * - 1-6: よく打つ順ソート（本人 → 同卓頻度順）＋他席選択済み選手の選択不可化
  * - 1-7: 二重登録警告（同日・同4選手・同素点構成の送信前確認）
+ * - 1-9: オプチャ用速報コピーの有効化条件（4名重複なし＋素点合計100,000点時のみ有効）
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
@@ -83,7 +85,11 @@ NL.views.score = {
 
   enqueuePayload(payload) {
     const q = this.loadQueue();
-    q.push({ id: 'q_' + Date.now(), queuedAt: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }), payload });
+    q.push({
+      id: 'q_' + Date.now(),
+      queuedAt: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }),
+      payload
+    });
     this.saveQueue(q);
   },
 
@@ -273,8 +279,8 @@ NL.views.score = {
               class="flex-1 min-w-[160px] py-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-black text-sm shadow-lg transition">
               ✅ スコアを登録する
             </button>
-            <button type="button" onclick="NL.views.score.copyChatReport()"
-              class="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm transition">
+            <button id="sc-copy-btn" type="button" onclick="NL.views.score.copyChatReport()"
+              class="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
               📋 オプチャ用速報コピー
             </button>
           </div>
@@ -400,7 +406,6 @@ NL.views.score = {
     const inp = document.getElementById(`sc-s-${idx}`);
     if (inp) inp.dataset.edited = '1';
 
-    // 3枠が編集済みで残り1枠だけ未編集の場合、自動的に残り点数を補完
     const unedited = [];
     let editedSum = 0;
     for (let i = 0; i < 4; i++) {
@@ -422,7 +427,6 @@ NL.views.score = {
   },
 
   autoFillFourthScore() {
-    // 未編集枠が1つあればそこに補完、なければ北家（4枠目）に補完
     let targetIdx = 3;
     for (let i = 0; i < 4; i++) {
       const el = document.getElementById(`sc-s-${i}`);
@@ -593,6 +597,15 @@ NL.views.score = {
         ptEl.className = `col-span-12 sm:col-span-2 text-right font-mono text-xs font-bold ${c.pt >= 0 ? 'text-cyan-400' : 'text-rose-400'}`;
       }
     });
+
+    // 1-9: 4名重複なし・100点単位の整数・素点合計100,000点のときのみ速報コピーを有効化
+    const copyBtn = document.getElementById('sc-copy-btn');
+    if (copyBtn) {
+      const ids = entries.map(e => e.playerId).filter(Boolean);
+      const scoresValid = entries.every(e => Number.isFinite(e.score) && Number.isInteger(e.score) && e.score % 100 === 0);
+      const isReady = (sum === 100000) && (ids.length === 4) && (new Set(ids).size === 4) && scoresValid;
+      copyBtn.disabled = !isReady;
+    }
   },
 
   /* ==================== 1-7: 二重登録チェック ==================== */
@@ -717,9 +730,19 @@ NL.views.score = {
   },
 
   copyChatReport() {
-    const { entries } = this.collectEntries();
-    const safeEntries = entries.map(e => ({ ...e, score: Number.isFinite(e.score) ? e.score : 0 }));
-    const calc = NL.state.calculateMatchPoints(safeEntries);
+    const { entries, sum } = this.collectEntries();
+    const ids = entries.map(e => e.playerId).filter(Boolean);
+    if (ids.length < 4 || new Set(ids).size < 4) {
+      NL.api.toast('4名全員の選手を重複なく選択してからコピーしてください。', 'error');
+      return;
+    }
+    const scoresValid = entries.every(e => Number.isFinite(e.score) && Number.isInteger(e.score) && e.score % 100 === 0);
+    if (!scoresValid || sum !== 100000) {
+      NL.api.toast('4名の素点合計が100,000点のときのみ速報をコピーできます。', 'error');
+      return;
+    }
+
+    const calc = NL.state.calculateMatchPoints(entries);
     const modeLabel = document.getElementById('sc-mode').value === 'league' ? 'N-LEAGUE 公式戦' : 'N-LEAGUE 交流戦';
     const round = document.getElementById('sc-round').value.trim();
     const date = document.getElementById('sc-date').value.trim();
