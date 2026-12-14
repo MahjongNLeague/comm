@@ -1,5 +1,8 @@
 /**
- * N-LEAGUE リーグ戦・個人成績画面（Phase 0 対応版：対局詳細＆管理者・リーダー修正・削除UI）
+ * N-LEAGUE リーグ戦・個人成績画面（Phase 1-9 対応版）
+ * - 0名チーム非表示 / 同点同順位 / 未対局分離 / 各種賞の同率全員表示
+ * - チーム順位の「対局数」表示 / グラフX軸を対局番号（#1, #2...）に短縮
+ * - 個人成績表の横スクロールヒント＋選手名省略表示
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
@@ -18,31 +21,109 @@ NL.views.league = {
     this.render();
   },
 
+  /**
+   * 最高値で同率の選手を全員抽出
+   */
+  getTopTiedPlayers(playedList, metricFn) {
+    if (!playedList.length) return [];
+    let bestVal = -Infinity;
+    playedList.forEach(p => {
+      const v = Number(metricFn(p));
+      if (Number.isFinite(v) && v > bestVal) bestVal = v;
+    });
+    if (!Number.isFinite(bestVal)) return [];
+    return playedList.filter(p => Math.abs(Number(metricFn(p)) - bestVal) < 1e-6);
+  },
+
   render() {
     const el = document.getElementById('tab-league');
     if (!el) return;
     const esc = NL.state.esc;
-    const { teamsRanked, playersStats, labels, matches } = NL.state.computeStats(this.mode);
+    const { teamsRanked, playersStats, matches } = NL.state.computeStats(this.mode);
     const played = playersStats.filter(p => p.games > 0);
+    const unplayed = playersStats.filter(p => p.games === 0);
 
-    // 個人タイトル4冠
-    const mvp = [...played].sort((a, b) => b.totalPt - a.totalPt)[0];
-    const maxS = [...played].sort((a, b) => b.maxScore - a.maxScore)[0];
-    const av4 = [...played].sort((a, b) => b.avoid4Rate - a.avoid4Rate || b.games - a.games)[0];
-    const top2 = [...played].sort((a, b) => b.top2Rate - a.top2Rate || b.games - a.games)[0];
+    // チームごとの参加対局数（同じ対局に複数メンバーが出場していても1対局としてカウント）
+    const teamMatchCount = {};
+    matches.forEach(m => {
+      const involvedTeams = new Set((m.results || []).map(r => r.teamId).filter(Boolean));
+      involvedTeams.forEach(tid => {
+        teamMatchCount[tid] = (teamMatchCount[tid] || 0) + 1;
+      });
+    });
+
+    // 所属選手が0名のチーム（空の運営チーム等）は順位表・グラフから除外
+    const visibleTeamsRaw = teamsRanked.filter(t =>
+      NL.state.players.some(p => p.teamId === t.teamId) || t.games > 0
+    );
+
+    // チーム同点同順位計算
+    let prevTeamPt = null;
+    let prevTeamRank = 1;
+    const visibleTeams = visibleTeamsRaw.map((t, idx) => {
+      const rank = (prevTeamPt !== null && t.totalPt === prevTeamPt) ? prevTeamRank : (idx + 1);
+      prevTeamPt = t.totalPt;
+      prevTeamRank = rank;
+      return {
+        ...t,
+        rank,
+        matchCount: teamMatchCount[t.teamId] || 0
+      };
+    });
+
+    // 個人タイトル4冠（同率全員表示）
+    const mvpList = this.getTopTiedPlayers(played, p => p.totalPt);
+    const maxSList = this.getTopTiedPlayers(played, p => p.maxScore);
+    const av4List = this.getTopTiedPlayers(played, p => Number(p.avoid4Rate.toFixed(1)));
+    const top2List = this.getTopTiedPlayers(played, p => Number(p.top2Rate.toFixed(1)));
+
+    const formatAwardNames = (list) => {
+      if (!list.length) return 'データなし';
+      const names = list.map(p => esc(p.name)).join('・');
+      return list.length >= 2 ? `${names} <span class="text-[10px] font-bold text-amber-300">(同率)</span>` : names;
+    };
 
     const titles = [
-      { label: '総合MVP', icon: '👑', player: mvp, val: mvp ? NL.state.formatPt(mvp.totalPt) : '-', cls: 'from-amber-500/20 to-yellow-500/5 border-amber-500/30' },
-      { label: '最高スコア賞', icon: '💥', player: maxS, val: maxS ? maxS.maxScore.toLocaleString() + '点' : '-', cls: 'from-rose-500/20 to-pink-500/5 border-rose-500/30' },
-      { label: '4着回避率賞', icon: '🛡️', player: av4, val: av4 ? av4.avoid4Rate.toFixed(1) + '%' : '-', cls: 'from-blue-500/20 to-cyan-500/5 border-blue-500/30' },
-      { label: '連対率賞', icon: '🔥', player: top2, val: top2 ? top2.top2Rate.toFixed(1) + '%' : '-', cls: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/30' }
+      {
+        label: '総合MVP', icon: '👑',
+        namesHtml: formatAwardNames(mvpList),
+        val: mvpList.length ? NL.state.formatPt(mvpList[0].totalPt) : '-',
+        cls: 'from-amber-500/20 to-yellow-500/5 border-amber-500/30'
+      },
+      {
+        label: '最高スコア賞', icon: '💥',
+        namesHtml: formatAwardNames(maxSList),
+        val: maxSList.length ? maxSList[0].maxScore.toLocaleString() + '点' : '-',
+        cls: 'from-rose-500/20 to-pink-500/5 border-rose-500/30'
+      },
+      {
+        label: '4着回避率賞', icon: '🛡️',
+        namesHtml: formatAwardNames(av4List),
+        val: av4List.length ? av4List[0].avoid4Rate.toFixed(1) + '%' : '-',
+        cls: 'from-blue-500/20 to-cyan-500/5 border-blue-500/30'
+      },
+      {
+        label: '連対率賞', icon: '🔥',
+        namesHtml: formatAwardNames(top2List),
+        val: top2List.length ? top2List[0].top2Rate.toFixed(1) + '%' : '-',
+        cls: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/30'
+      }
     ];
 
-    const sortedPlayers = [...playersStats].sort((a, b) => {
-      if (b.games === 0 && a.games > 0) return -1;
-      if (a.games === 0 && b.games > 0) return 1;
-      return (b[this.sortKey] || 0) - (a[this.sortKey] || 0);
+    // 対局済み選手のソート＆同値同順位計算（未対局者は後ろに分離）
+    const sortedPlayed = [...played].sort((a, b) => (b[this.sortKey] || 0) - (a[this.sortKey] || 0));
+    let prevMetric = null;
+    let prevPlayerRank = 1;
+    const rankedPlayed = sortedPlayed.map((p, idx) => {
+      const curVal = Number((p[this.sortKey] || 0).toFixed(2));
+      const rank = (prevMetric !== null && curVal === prevMetric) ? prevPlayerRank : (idx + 1);
+      prevMetric = curVal;
+      prevPlayerRank = rank;
+      return { ...p, rank };
     });
+
+    const rankedUnplayed = [...unplayed].map(p => ({ ...p, rank: null }));
+    const sortedPlayers = [...rankedPlayed, ...rankedUnplayed];
 
     const canEditMatch = NL.state.canEditMatches();
 
@@ -66,7 +147,7 @@ NL.views.league = {
         ${titles.map(t => `
           <div class="rounded-2xl bg-gradient-to-br ${t.cls} border p-3.5">
             <div class="text-[11px] font-bold text-slate-300">${t.icon} ${t.label}</div>
-            <div class="text-sm sm:text-base font-black text-white mt-1 truncate">${t.player ? esc(t.player.name) : 'データなし'}</div>
+            <div class="text-sm sm:text-base font-black text-white mt-1 line-clamp-2 leading-snug">${t.namesHtml}</div>
             <div class="text-xs sm:text-sm font-black text-cyan-300 mt-0.5">${t.val}</div>
           </div>
         `).join('')}
@@ -77,23 +158,26 @@ NL.views.league = {
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
           <div class="lg:col-span-2 glass rounded-2xl p-4 space-y-2.5">
             <h3 class="font-bold text-sm text-white">チーム総合順位</h3>
-            ${teamsRanked.map((t, idx) => `
+            ${visibleTeams.map(t => `
               <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border ${NL.state.me && t.teamId === NL.state.me.teamId ? 'border-cyan-500/50' : 'border-slate-800'}">
                 <div class="flex items-center gap-2 min-w-0">
-                  <span class="w-5 text-center font-black text-xs ${idx === 0 ? 'text-amber-400' : 'text-slate-400'}">${idx + 1}</span>
+                  <span class="w-5 text-center font-black text-xs ${t.rank === 1 ? 'text-amber-400' : 'text-slate-400'}">${t.rank}</span>
                   <span class="w-1.5 h-7 rounded-full shrink-0" style="background:${esc(t.color)}"></span>
                   <div class="min-w-0">
                     <div class="font-bold text-xs sm:text-sm text-white truncate">${esc(t.icon)} ${esc(t.name)}</div>
-                    <div class="text-[10px] text-slate-500">${t.games}半荘</div>
+                    <div class="text-[10px] text-slate-500">${t.matchCount}対局（延べ${t.games}席）</div>
                   </div>
                 </div>
                 <div class="font-black text-sm shrink-0 ${t.totalPt >= 0 ? 'text-cyan-400' : 'text-rose-400'}">${NL.state.formatPt(t.totalPt)}</div>
               </div>
-            `).join('') || '<p class="text-xs text-slate-400">チームがありません。</p>'}
+            `).join('') || '<p class="text-xs text-slate-400">参加チームがありません。</p>'}
           </div>
 
           <div class="lg:col-span-3 glass rounded-2xl p-4">
-            <h3 class="font-bold text-sm text-white mb-3">チームポイント推移</h3>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-sm text-white">チームポイント推移</h3>
+              <span class="text-[10px] text-slate-400">全${matches.length}対局</span>
+            </div>
             <div class="h-64 relative">
               <canvas id="league-trend-chart"></canvas>
             </div>
@@ -104,24 +188,27 @@ NL.views.league = {
       <!-- 個人成績テーブル -->
       <div class="glass rounded-2xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-bold text-sm text-white">個人成績ランキング</h3>
+          <div>
+            <h3 class="font-bold text-sm text-white">個人成績ランキング</h3>
+            <p class="sm:hidden text-[10px] text-cyan-400/90 mt-0.5">← 表を横にスクロールすると詳細指標が見られます →</p>
+          </div>
           <select onchange="NL.views.league.setSort(this.value)"
             class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200">
             <option value="totalPt" ${this.sortKey === 'totalPt' ? 'selected' : ''}>累計Pt順</option>
             <option value="maxScore" ${this.sortKey === 'maxScore' ? 'selected' : ''}>最高点順</option>
             <option value="avoid4Rate" ${this.sortKey === 'avoid4Rate' ? 'selected' : ''}>4着回避率順</option>
             <option value="top2Rate" ${this.sortKey === 'top2Rate' ? 'selected' : ''}>連対率順</option>
-            <option value="games" ${this.sortKey === 'games' ? 'selected' : ''}>半荘数順</option>
+            <option value="games" ${this.sortKey === 'games' ? 'selected' : ''}>対局数順</option>
           </select>
         </div>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto pb-1">
           <table class="w-full text-xs text-left whitespace-nowrap">
             <thead class="text-[11px] text-slate-400 border-b border-slate-700">
               <tr>
                 <th class="py-2 px-2">#</th>
                 <th class="py-2 px-2">選手</th>
                 <th class="py-2 px-2">チーム</th>
-                <th class="py-2 px-2 text-right">半荘</th>
+                <th class="py-2 px-2 text-right">対局</th>
                 <th class="py-2 px-2 text-right">累計Pt</th>
                 <th class="py-2 px-2 text-right">平均着順</th>
                 <th class="py-2 px-2 text-right">連対率</th>
@@ -130,19 +217,22 @@ NL.views.league = {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/80">
-              ${sortedPlayers.map((p, idx) => {
+              ${sortedPlayers.map(p => {
                 const t = NL.state.getTeam(p.teamId);
+                const isUnplayed = p.rank === null;
                 return `
-                  <tr class="hover:bg-slate-800/50 cursor-pointer" onclick="NL.views.teamAdmin.openPlayerDetailModal('${esc(p.playerId)}')">
-                    <td class="py-2.5 px-2 font-bold text-slate-400">${idx + 1}</td>
-                    <td class="py-2.5 px-2 font-bold text-white">${esc(p.name)}</td>
+                  <tr class="hover:bg-slate-800/50 cursor-pointer ${isUnplayed ? 'opacity-65' : ''}" onclick="NL.views.teamAdmin.openPlayerDetailModal('${esc(p.playerId)}')">
+                    <td class="py-2.5 px-2 font-bold ${p.rank === 1 ? 'text-amber-400' : 'text-slate-400'}">${isUnplayed ? '-' : p.rank}</td>
+                    <td class="py-2.5 px-2 font-bold text-white max-w-[110px] sm:max-w-[160px] truncate" title="${esc(p.name)}">${esc(p.name)}</td>
                     <td class="py-2.5 px-2">
                       <span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background:${esc(t ? t.color : '#475569')}25;color:${esc(t ? t.color : '#cbd5e1')}">
                         ${esc(t ? t.shortName : '-')}
                       </span>
                     </td>
                     <td class="py-2.5 px-2 text-right font-mono">${p.games}</td>
-                    <td class="py-2.5 px-2 text-right font-mono font-bold ${p.totalPt >= 0 ? 'text-cyan-400' : 'text-rose-400'}">${NL.state.formatPt(p.totalPt)}</td>
+                    <td class="py-2.5 px-2 text-right font-mono font-bold ${isUnplayed ? 'text-slate-500' : (p.totalPt >= 0 ? 'text-cyan-400' : 'text-rose-400')}">
+                      ${isUnplayed ? '-' : NL.state.formatPt(p.totalPt)}
+                    </td>
                     <td class="py-2.5 px-2 text-right font-mono">${p.games ? p.avgRank.toFixed(2) : '-'}</td>
                     <td class="py-2.5 px-2 text-right font-mono">${p.games ? p.top2Rate.toFixed(1) + '%' : '-'}</td>
                     <td class="py-2.5 px-2 text-right font-mono">${p.games ? p.avoid4Rate.toFixed(1) + '%' : '-'}</td>
@@ -188,38 +278,58 @@ NL.views.league = {
     `;
 
     if (this.mode === 'league') {
-      this.renderChart(teamsRanked, labels);
+      this.renderChart(visibleTeams, matches);
     }
   },
 
-  renderChart(teamsRanked, labels) {
+  renderChart(visibleTeams, matches) {
     const canvas = document.getElementById('league-trend-chart');
     if (!canvas || typeof Chart === 'undefined') return;
     if (NL.state.charts.leagueTrend) {
       NL.state.charts.leagueTrend.destroy();
     }
-    const chartTeams = teamsRanked.filter(t => !(t.teamId === 't_admin' && t.games === 0));
+
+    // X軸ラベルは対局番号（開幕, #1, #2...）にして長文タイトルのはみ出しを防止
+    const shortLabels = ['開幕', ...matches.map((_, idx) => `#${idx + 1}`)];
+    const fullTitles = ['開幕時 (0.0pt)', ...matches.map((m, idx) => `#${idx + 1} ${m.round} (${m.date})`)];
+
     NL.state.charts.leagueTrend = new Chart(canvas.getContext('2d'), {
       type: 'line',
       data: {
-        labels,
-        datasets: chartTeams.map(t => ({
-          label: t.shortName,
+        labels: shortLabels,
+        datasets: visibleTeams.map(t => ({
+          label: t.shortName || t.name,
           data: t.history,
           borderColor: t.color,
           backgroundColor: t.color,
           tension: 0.25,
           borderWidth: 2.5,
-          pointRadius: 3
+          pointRadius: matches.length > 20 ? 1.5 : 3
         }))
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+        plugins: {
+          legend: { labels: { color: '#cbd5e1', font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                const idx = items && items[0] ? items[0].dataIndex : 0;
+                return fullTitles[idx] || '';
+              }
+            }
+          }
+        },
         scales: {
-          x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
-          y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } }
+          x: {
+            ticks: { color: '#94a3b8', font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 },
+            grid: { color: 'rgba(148,163,184,0.1)' }
+          },
+          y: {
+            ticks: { color: '#94a3b8', font: { size: 10 } },
+            grid: { color: 'rgba(148,163,184,0.1)' }
+          }
         }
       }
     });
@@ -272,7 +382,7 @@ NL.views.league = {
         ${m.comment ? `
           <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
             <div class="text-[10px] font-bold text-slate-400">💬 一言ハイライト</div>
-            <div class="text-xs text-slate-200 whitespace-pre-line leading-relaxed">${esc(m.comment)}</div>
+            <div class="text-xs text-slate-200 whitespace-pre-line break-words leading-relaxed">${esc(m.comment)}</div>
           </div>
         ` : ''}
 
