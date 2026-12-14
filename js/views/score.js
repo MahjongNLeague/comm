@@ -1,24 +1,15 @@
 /**
- * N-LEAGUE 30秒スコア入力画面（Phase 0 + Phase 1 全反映・完全版）
- * - 0-3: YYYY-MM-DD 実在日付検証・空白タイトル禁止・手入力時のスケジュール連動解除
- * - 1-2: スケジュール連動改善（未来優先自動選択・fullDate反映）＋カレンダーからの直行プリセット
- * - 1-3: 4人目の素点自動補完（残り点数自動計算＆ワンタップ補完）
- * - 1-4: 「同じ面子で次局」ボタン（直前対局の面子・タイトルを即座に引き継ぎ）
- * - 1-5: 下書き自動保存（localStorage）＋通信失敗時の送信キュー＆再送バナー
- * - 1-6: よく打つ順ソート（本人 → 同卓頻度順）＋他席選択済み選手の選択不可化
- * - 1-7: 二重登録警告（同日・同4選手・同素点構成の送信前確認）
- * - 1-9: オプチャ用速報コピーの有効化条件（4名重複なし＋素点合計100,000点時のみ有効）
+ * N-LEAGUE 30秒スコア入力画面（Phase 2 対応版：2-1 詳細スタッツ任意入力 ＋ 2-4 牌譜URL検証）
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
 
 NL.views.score = {
-  DRAFT_KEY: 'nl_score_draft_v1',
-  QUEUE_KEY: 'nl_score_queue_v1',
+  DRAFT_KEY: 'nl_score_draft_v2',
+  QUEUE_KEY: 'nl_score_queue_v2',
   _presetEventId: '',
   _lastSubmittedMeta: null,
 
-  /* ==================== 外部（カレンダー等）からの直行起動 ==================== */
   openWithSchedule(eventId) {
     this._presetEventId = String(eventId || '').trim();
     if (NL.ui && typeof NL.ui.switchTab === 'function') {
@@ -28,7 +19,7 @@ NL.views.score = {
     }
   },
 
-  /* ==================== 下書き・送信キュー管理（1-5） ==================== */
+  /* ==================== 下書き・送信キュー管理 ==================== */
   loadDraft() {
     try {
       const raw = localStorage.getItem(this.DRAFT_KEY);
@@ -45,7 +36,9 @@ NL.views.score = {
       for (let i = 0; i < 4; i++) {
         seats.push({
           playerId: document.getElementById(`sc-p-${i}`)?.value || '',
-          score: document.getElementById(`sc-s-${i}`)?.value ?? '25000'
+          score: document.getElementById(`sc-s-${i}`)?.value ?? '25000',
+          agari: document.getElementById(`sc-agari-${i}`)?.value ?? '',
+          houju: document.getElementById(`sc-houju-${i}`)?.value ?? ''
         });
       }
       const draft = {
@@ -54,6 +47,7 @@ NL.views.score = {
         eventId: document.getElementById('sc-event-select')?.value || '',
         date: document.getElementById('sc-date')?.value || '',
         round: document.getElementById('sc-round')?.value || '',
+        totalHands: document.getElementById('sc-total-hands')?.value ?? '',
         comment: document.getElementById('sc-comment')?.value || '',
         paifuUrl: document.getElementById('sc-paifu')?.value || '',
         seats,
@@ -120,7 +114,7 @@ NL.views.score = {
     }
   },
 
-  /* ==================== よく打つ順ソート（1-6） ==================== */
+  /* ==================== よく打つ順ソート ==================== */
   getSortedPlayersForSelect() {
     const meId = NL.state.me ? NL.state.me.playerId : '';
     const freqMap = {};
@@ -261,6 +255,54 @@ NL.views.score = {
             `).join('')}
           </div>
 
+          <!-- 2-1: 任意の詳細スタッツ（局数＋和了・放銃） -->
+          <details id="sc-detail-box" class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+            <summary class="cursor-pointer text-xs font-black text-cyan-300 select-none flex items-center justify-between">
+              <span>📊 詳細スタッツを記録する（任意：局数・和了・放銃）</span>
+              <span class="text-[10px] font-normal text-slate-400">タップで開閉</span>
+            </summary>
+            <div class="mt-3 pt-3 border-t border-slate-800 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-bold text-slate-300">半荘の総局数（例：8〜14局）</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="sc-total-hands" type="number" min="1" max="30" placeholder="例: 10"
+                    oninput="NL.views.score.saveDraft()"
+                    class="w-24 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-right font-mono text-xs text-white" />
+                  <span class="text-xs text-slate-400">局</span>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="grid grid-cols-12 gap-2 text-[10px] font-bold text-slate-400 px-1">
+                  <span class="col-span-6">座席・選手</span>
+                  <span class="col-span-3 text-center text-emerald-300">和了回数</span>
+                  <span class="col-span-3 text-center text-rose-300">放銃回数</span>
+                </div>
+                ${seats.map((seat, idx) => `
+                  <div class="grid grid-cols-12 gap-2 items-center bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
+                    <div class="col-span-6 flex items-center gap-1.5 min-w-0">
+                      <span class="text-[10px] font-black text-cyan-400 shrink-0">${seat}</span>
+                      <span id="sc-stat-name-${idx}" class="text-xs text-slate-200 truncate">-</span>
+                    </div>
+                    <div class="col-span-3">
+                      <input id="sc-agari-${idx}" type="number" min="0" max="30" placeholder="未入力"
+                        oninput="NL.views.score.saveDraft()"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-right font-mono text-xs text-white" />
+                    </div>
+                    <div class="col-span-3">
+                      <input id="sc-houju-${idx}" type="number" min="0" max="30" placeholder="未入力"
+                        oninput="NL.views.score.saveDraft()"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-right font-mono text-xs text-white" />
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+              <p class="text-[10px] text-slate-400 leading-relaxed">
+                ※空欄の項目は「未記録」として和了率・放銃率の母数から除外されます（0回だった場合は <strong class="text-slate-200">0</strong> を入力してください）。
+              </p>
+            </div>
+          </details>
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-400 mb-1">一言ハイライト（任意）</label>
@@ -268,8 +310,12 @@ NL.views.score = {
                 class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-400 mb-1">牌譜URL（任意）</label>
-              <input id="sc-paifu" type="url" placeholder="https://..." oninput="NL.views.score.saveDraft()"
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-bold text-slate-400">牌譜URL（任意）</label>
+                <span id="sc-paifu-hint" class="text-[10px] font-bold"></span>
+              </div>
+              <input id="sc-paifu" type="url" placeholder="https://game.mahjongsoul.com/?paifu=..."
+                oninput="NL.views.score.updatePaifuHint(); NL.views.score.saveDraft();"
                 class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
             </div>
           </div>
@@ -312,6 +358,7 @@ NL.views.score = {
       }
       this.syncPlayerOptionLocks();
       this.updatePreview();
+      this.updatePaifuHint();
       this.saveDraft();
       return;
     }
@@ -328,6 +375,7 @@ NL.views.score = {
     this.populateEventSelect();
     this.syncPlayerOptionLocks();
     this.updatePreview();
+    this.updatePaifuHint();
   },
 
   assignDefaultPlayers(orderedPlayers) {
@@ -349,33 +397,67 @@ NL.views.score = {
 
     const dateEl = document.getElementById('sc-date');
     const roundEl = document.getElementById('sc-round');
+    const handsEl = document.getElementById('sc-total-hands');
     const commentEl = document.getElementById('sc-comment');
     const paifuEl = document.getElementById('sc-paifu');
 
     if (dateEl && draft.date) dateEl.value = draft.date;
     if (roundEl && draft.round !== undefined) roundEl.value = draft.round;
+    if (handsEl && draft.totalHands !== undefined) handsEl.value = draft.totalHands;
     if (commentEl && draft.comment !== undefined) commentEl.value = draft.comment;
     if (paifuEl && draft.paifuUrl !== undefined) paifuEl.value = draft.paifuUrl;
+
+    let hasDetailDraft = Boolean(draft.totalHands);
 
     if (Array.isArray(draft.seats) && draft.seats.length === 4) {
       for (let i = 0; i < 4; i++) {
         const sel = document.getElementById(`sc-p-${i}`);
         const inp = document.getElementById(`sc-s-${i}`);
+        const agInp = document.getElementById(`sc-agari-${i}`);
+        const hjInp = document.getElementById(`sc-houju-${i}`);
         if (sel) sel.value = draft.seats[i].playerId || '';
         if (inp) {
           inp.value = draft.seats[i].score ?? '25000';
           inp.dataset.edited = String(inp.value) !== '25000' ? '1' : '0';
+        }
+        if (agInp && draft.seats[i].agari !== undefined) {
+          agInp.value = draft.seats[i].agari;
+          if (draft.seats[i].agari !== '') hasDetailDraft = true;
+        }
+        if (hjInp && draft.seats[i].houju !== undefined) {
+          hjInp.value = draft.seats[i].houju;
+          if (draft.seats[i].houju !== '') hasDetailDraft = true;
         }
       }
     } else {
       this.assignDefaultPlayers(orderedPlayers);
     }
 
+    const detailBox = document.getElementById('sc-detail-box');
+    if (detailBox && hasDetailDraft) detailBox.open = true;
+
     this.syncPlayerOptionLocks();
     this.updatePreview();
+    this.updatePaifuHint();
   },
 
-  /* ==================== 1-6: 他席選択済み選手の選択不可化 ==================== */
+  updatePaifuHint() {
+    const inp = document.getElementById('sc-paifu');
+    const hint = document.getElementById('sc-paifu-hint');
+    if (!inp || !hint) return;
+    const info = NL.state.parsePaifuInfo(inp.value);
+    if (info.empty) {
+      hint.textContent = '';
+      hint.className = 'text-[10px] font-bold';
+    } else if (info.valid) {
+      hint.textContent = `✅ ${info.label} OK`;
+      hint.className = 'text-[10px] font-bold text-emerald-400';
+    } else {
+      hint.textContent = '⚠️ URL形式確認';
+      hint.className = 'text-[10px] font-bold text-rose-400';
+    }
+  },
+
   onPlayerSelectChange() {
     this.syncPlayerOptionLocks();
     this.updatePreview();
@@ -385,7 +467,11 @@ NL.views.score = {
   syncPlayerOptionLocks() {
     const selectedBySeat = [];
     for (let i = 0; i < 4; i++) {
-      selectedBySeat[i] = document.getElementById(`sc-p-${i}`)?.value || '';
+      const pid = document.getElementById(`sc-p-${i}`)?.value || '';
+      selectedBySeat[i] = pid;
+      const p = NL.state.getPlayer(pid);
+      const statNameEl = document.getElementById(`sc-stat-name-${i}`);
+      if (statNameEl) statNameEl.textContent = p ? p.name : '-';
     }
 
     for (let i = 0; i < 4; i++) {
@@ -401,7 +487,6 @@ NL.views.score = {
     }
   },
 
-  /* ==================== 1-3: 4人目の素点自動補完 ==================== */
   onScoreInput(idx) {
     const inp = document.getElementById(`sc-s-${idx}`);
     if (inp) inp.dataset.edited = '1';
@@ -453,7 +538,6 @@ NL.views.score = {
     NL.api.toast(`残り点数（${(100000 - otherSum).toLocaleString()}点）を自動補完しました`);
   },
 
-  /* ==================== 1-4: 「同じ面子で次局」ボタン ==================== */
   applySamePlayersNextGame() {
     const src = this._lastSubmittedMeta ||
       (NL.state.matches && NL.state.matches.length > 0 ? NL.state.matches[NL.state.matches.length - 1] : null);
@@ -466,6 +550,7 @@ NL.views.score = {
     const venueEl = document.getElementById('sc-venue');
     const dateEl = document.getElementById('sc-date');
     const roundEl = document.getElementById('sc-round');
+    const handsEl = document.getElementById('sc-total-hands');
     const commentEl = document.getElementById('sc-comment');
     const paifuEl = document.getElementById('sc-paifu');
 
@@ -474,6 +559,7 @@ NL.views.score = {
     this.populateEventSelect(src.eventId || '');
     if (dateEl && src.date) dateEl.value = NL.state.toYYYYMMDD(src.date) || NL.state.todayYYYYMMDD();
     if (roundEl && src.round) roundEl.value = src.round;
+    if (handsEl) handsEl.value = '';
     if (commentEl) commentEl.value = '';
     if (paifuEl) paifuEl.value = '';
 
@@ -481,20 +567,24 @@ NL.views.score = {
     for (let i = 0; i < 4; i++) {
       const sel = document.getElementById(`sc-p-${i}`);
       const inp = document.getElementById(`sc-s-${i}`);
+      const agInp = document.getElementById(`sc-agari-${i}`);
+      const hjInp = document.getElementById(`sc-houju-${i}`);
       if (sel) sel.value = results[i] ? results[i].playerId : '';
       if (inp) {
         inp.value = '25000';
         inp.dataset.edited = '0';
       }
+      if (agInp) agInp.value = '';
+      if (hjInp) hjInp.value = '';
     }
 
     this.syncPlayerOptionLocks();
     this.updatePreview();
+    this.updatePaifuHint();
     this.saveDraft();
     NL.api.toast('同じ面子・タイトルで次の対局をセットしました！');
   },
 
-  /* ==================== 1-2: スケジュール連動 ==================== */
   populateEventSelect(forcedEventId) {
     const mode = document.getElementById('sc-mode')?.value || 'league';
     const sel = document.getElementById('sc-event-select');
@@ -564,9 +654,17 @@ NL.views.score = {
       const pid = document.getElementById(`sc-p-${i}`)?.value || '';
       const rawScore = document.getElementById(`sc-s-${i}`)?.value;
       const score = rawScore === '' ? NaN : Number(rawScore);
+      const rawAgari = document.getElementById(`sc-agari-${i}`)?.value ?? '';
+      const rawHouju = document.getElementById(`sc-houju-${i}`)?.value ?? '';
       const p = NL.state.getPlayer(pid);
       sum += Number.isFinite(score) ? score : 0;
-      entries.push({ playerId: pid, teamId: p ? p.teamId : '', score });
+      entries.push({
+        playerId: pid,
+        teamId: p ? p.teamId : '',
+        score,
+        agari: rawAgari === '' ? null : Number(rawAgari),
+        houju: rawHouju === '' ? null : Number(rawHouju)
+      });
     }
     return { entries, sum };
   },
@@ -598,7 +696,6 @@ NL.views.score = {
       }
     });
 
-    // 1-9: 4名重複なし・100点単位の整数・素点合計100,000点のときのみ速報コピーを有効化
     const copyBtn = document.getElementById('sc-copy-btn');
     if (copyBtn) {
       const ids = entries.map(e => e.playerId).filter(Boolean);
@@ -608,7 +705,6 @@ NL.views.score = {
     }
   },
 
-  /* ==================== 1-7: 二重登録チェック ==================== */
   isDuplicateMatch(dateStr, mode, results) {
     const sig = results
       .map(r => `${r.playerId}:${Number(r.score)}`)
@@ -644,8 +740,9 @@ NL.views.score = {
     }
 
     const paifuUrl = document.getElementById('sc-paifu').value.trim();
-    if (paifuUrl && !/^https?:\/\/[^\s]+$/i.test(paifuUrl)) {
-      NL.api.toast('牌譜URLは http:// または https:// で始まる正しいURLを入力してください。', 'error');
+    const paifuInfo = NL.state.parsePaifuInfo(paifuUrl);
+    if (!paifuInfo.valid) {
+      NL.api.toast(paifuInfo.label, 'error');
       return;
     }
 
@@ -678,12 +775,62 @@ NL.views.score = {
       return;
     }
 
+    // 2-1: 詳細スタッツ検証
+    const rawHands = document.getElementById('sc-total-hands')?.value.trim() ?? '';
+    const totalHands = rawHands === '' ? null : Number(rawHands);
+    if (totalHands !== null && (!Number.isInteger(totalHands) || totalHands < 1 || totalHands > 30)) {
+      NL.api.toast('総局数は 1〜30 の整数で入力してください。', 'error');
+      return;
+    }
+
+    let agariSum = 0;
+    let houjuSum = 0;
+    let hasPlayerStat = false;
+    for (const r of entries) {
+      if (r.agari !== null) {
+        hasPlayerStat = true;
+        if (!Number.isInteger(r.agari) || r.agari < 0 || r.agari > 30) {
+          NL.api.toast('和了回数は 0〜30 の整数で入力してください。', 'error');
+          return;
+        }
+        agariSum += r.agari;
+      }
+      if (r.houju !== null) {
+        hasPlayerStat = true;
+        if (!Number.isInteger(r.houju) || r.houju < 0 || r.houju > 30) {
+          NL.api.toast('放銃回数は 0〜30 の整数で入力してください。', 'error');
+          return;
+        }
+        houjuSum += r.houju;
+      }
+    }
+    if (hasPlayerStat && totalHands === null) {
+      NL.api.toast('和了・放銃回数を入力する場合は、半荘の総局数も入力してください。', 'error');
+      return;
+    }
+    if (totalHands !== null) {
+      if (agariSum > totalHands) {
+        NL.api.toast(`4名の和了数合計（${agariSum}回）が総局数（${totalHands}局）を超えています。`, 'error');
+        return;
+      }
+      if (houjuSum > totalHands) {
+        NL.api.toast(`4名の放銃数合計（${houjuSum}回）が総局数（${totalHands}局）を超えています。`, 'error');
+        return;
+      }
+    }
+
     const mode = document.getElementById('sc-mode').value;
-    const results = NL.state.calculateMatchPoints(entries).map(({ playerId, teamId, score, rank, pt }) => ({
-      playerId, teamId, score, rank, pt
+    const results = NL.state.calculateMatchPoints(entries).map(({ playerId, teamId, score, rank, pt, agari, houju }) => ({
+      playerId,
+      teamId,
+      score,
+      rank,
+      pt,
+      totalHands,
+      agari,
+      houju
     }));
 
-    // 1-7: 同日・同4選手・同素点の重複登録警告
     if (this.isDuplicateMatch(validDate, mode, results)) {
       if (!confirm('同じ開催日・同じ4選手・同じ素点構成の対局がすでに登録されています。\n二重登録ではありませんか？（このまま登録する場合はOKを押してください）')) {
         return;
@@ -696,6 +843,7 @@ NL.views.score = {
       mode: mode,
       round: round,
       venue: document.getElementById('sc-venue').value,
+      totalHands: totalHands,
       comment: document.getElementById('sc-comment').value.trim(),
       paifuUrl: paifuUrl,
       results
@@ -707,21 +855,25 @@ NL.views.score = {
       this._lastSubmittedMeta = payload;
       this.clearDraft();
 
-      // 素点とコメント・牌譜URLをリセット（次の入力へ備える）
       for (let i = 0; i < 4; i++) {
         const inp = document.getElementById(`sc-s-${i}`);
+        const agInp = document.getElementById(`sc-agari-${i}`);
+        const hjInp = document.getElementById(`sc-houju-${i}`);
         if (inp) {
           inp.value = '25000';
           inp.dataset.edited = '0';
         }
+        if (agInp) agInp.value = '';
+        if (hjInp) hjInp.value = '';
       }
+      const handsEl = document.getElementById('sc-total-hands');
+      if (handsEl) handsEl.value = '';
       document.getElementById('sc-comment').value = '';
       document.getElementById('sc-paifu').value = '';
 
       NL.main.renderAll();
-      NL.api.toast('対局結果を登録しました！（続けて打つ場合は「同じ面子で次局」が便利です）');
+      NL.api.toast('対局結果を登録しました！');
     } catch (err) {
-      // 1-5: 通信エラー時は送信キューに退避してデータ消失を防止
       this.enqueuePayload(payload);
       this.clearDraft();
       this.render();
@@ -747,6 +899,7 @@ NL.views.score = {
     const round = document.getElementById('sc-round').value.trim();
     const date = document.getElementById('sc-date').value.trim();
     const comment = document.getElementById('sc-comment').value.trim();
+    const paifuUrl = document.getElementById('sc-paifu').value.trim();
 
     const lines = [
       `【対局速報】${modeLabel} ${round} (${date})`,
@@ -757,6 +910,9 @@ NL.views.score = {
       })
     ];
     if (comment) lines.push(`💬 ${comment}`);
+    if (paifuUrl && NL.state.parsePaifuInfo(paifuUrl).valid) {
+      lines.push(`🀄 牌譜：${paifuUrl}`);
+    }
     NL.api.copyText(lines.join('\n'), 'オープンチャット用速報テキストをコピーしました！');
   }
 };
