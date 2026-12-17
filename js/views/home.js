@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE ホーム（マイダッシュボード）画面（Phase 1-9 対応版）
+ * N-LEAGUE ホーム（マイダッシュボード）画面（Phase 3 対応版）
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
@@ -16,7 +16,6 @@ NL.views.home = {
     const leagueStats = NL.state.computeStats('league');
     const casualStats = NL.state.computeStats('casual');
 
-    // 0名チームを除外し、同点同順位でランク算出
     const activeTeams = leagueStats.teamsRanked.filter(t =>
       NL.state.players.some(p => p.teamId === t.teamId) || t.games > 0
     );
@@ -41,17 +40,17 @@ NL.views.home = {
       }
     }
 
-    // 自分の個人成績（公式戦・交流戦）
     const myLeague = leagueStats.playersStats.find(p => p.playerId === me.playerId) || { games: 0, totalPt: 0, avgRank: 0, top2Rate: 0, avoid4Rate: 0 };
     const myCasual = casualStats.playersStats.find(p => p.playerId === me.playerId) || { games: 0, totalPt: 0, avgRank: 0 };
 
-    // 今日の何切る（最新1問）と回答済み判定
     const latestQ = NL.state.nanikiruQuestions[0] || null;
     const myVote = latestQ
       ? NL.state.nanikiruVotes.find(v => v.questionId === latestQ.questionId && v.playerId === me.playerId)
       : null;
 
-    // 今後・本日の直近スケジュール（終了時刻基準で最大2件）
+    const quizTop3 = (NL.state.quizRankingTop10 || []).slice(0, 3);
+    const medalIcons = ['🥇', '🥈', '🥉'];
+
     const nowMs = Date.now();
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
@@ -60,10 +59,8 @@ NL.views.home = {
       .sort((a, b) => a.startMs - b.startMs)
       .slice(0, 2);
 
-    // 直近の対局結果（最新4件）
     const recentMatches = [...NL.state.matches].reverse().slice(0, 4);
 
-    // 権限バッジ
     const roleBadges = [];
     if (me.isAdmin) roleBadges.push('<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/30">👑 管理者</span>');
     if (me.teamRole === 'leader') roleBadges.push('<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-500/20 text-blue-300 border border-blue-400/30">🚩 リーダー</span>');
@@ -71,7 +68,6 @@ NL.views.home = {
     el.innerHTML = `
       <!-- マイチーム＆個人サマリヘッダー -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- 自チームサマリ -->
         <div class="glass rounded-2xl p-5 relative overflow-hidden" style="border-top: 4px solid ${esc(myTeam ? myTeam.color : '#38bdf8')}">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-3 min-w-0">
@@ -122,7 +118,6 @@ NL.views.home = {
           ` : ''}
         </div>
 
-        <!-- 自分の個人成績＆プロフィール編集 -->
         <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-3">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -133,10 +128,16 @@ NL.views.home = {
               <h2 class="text-lg font-black text-white mt-0.5 truncate">${esc(me.name)}</h2>
               <div class="text-[11px] text-slate-400 font-mono">ID: ${esc(me.jantamaId || '未登録')}</div>
             </div>
-            <button type="button" onclick="NL.views.teamAdmin.openMyProfileModal()"
-              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 shrink-0 transition">
-              ✏️ プロフィール編集
-            </button>
+            <div class="flex flex-wrap gap-1.5 shrink-0">
+              <button type="button" onclick="NL.views.teamAdmin.openPlayerDetailModal('${esc(me.playerId)}')"
+                class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs font-bold text-cyan-200 transition">
+                📊 個人分析
+              </button>
+              <button type="button" onclick="NL.views.teamAdmin.openMyProfileModal()"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition">
+                ✏️ 編集
+              </button>
+            </div>
           </div>
 
           <div class="grid grid-cols-4 gap-2 text-center">
@@ -169,19 +170,27 @@ NL.views.home = {
       </div>
 
       <!-- クイックアクション -->
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <button type="button" onclick="NL.ui.switchTab('score')"
-          class="p-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 transition">
-          <span>⚡</span><span>対局スコアを入力</span>
+          class="p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-black text-xs shadow-lg flex items-center justify-center gap-1.5 transition">
+          <span>⚡</span><span>スコア入力</span>
+        </button>
+        <button type="button" onclick="NL.views.labo.openSub('speedQuiz')"
+          class="p-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs shadow-lg flex items-center justify-center gap-1.5 transition">
+          <span>⏱️</span><span>60秒クイズ</span>
+        </button>
+        <button type="button" onclick="NL.views.labo.openSub('aiAnalyzer')"
+          class="p-3 rounded-2xl bg-indigo-600/90 hover:bg-indigo-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-1.5 transition">
+          <span>📸</span><span>AI牌姿解析</span>
         </button>
         <button type="button" onclick="NL.ui.switchTab('community')"
-          class="p-3.5 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2 transition">
-          <span>💬</span><span>LINEオープンチャット</span>
+          class="p-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-1.5 transition">
+          <span>💬</span><span>オプチャ</span>
         </button>
       </div>
 
-      <!-- 今日の何切る & 直近スケジュール -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- 今日の何切る & 60秒クイズ TOP3 & 直近スケジュール -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <!-- 今日の何切る -->
         <div class="glass rounded-2xl p-4 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -191,7 +200,7 @@ NL.views.home = {
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">回答済</span>'
                 : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold">未回答</span>') : ''}
             </div>
-            <button type="button" onclick="NL.views.labo.openSub('nanikiru')" class="text-xs font-bold text-cyan-400 hover:underline">回答する ›</button>
+            <button type="button" onclick="NL.views.labo.openSub('nanikiru')" class="text-xs font-bold text-cyan-400 hover:underline">回答 ›</button>
           </div>
           ${latestQ ? `
             <div onclick="NL.views.labo.openSub('nanikiru')" class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-cyan-500/40 cursor-pointer transition space-y-1.5">
@@ -202,11 +211,43 @@ NL.views.home = {
           ` : '<p class="text-xs text-slate-400">出題データがありません。</p>'}
         </div>
 
+        <!-- Phase 3: 60秒スピードクイズ TOP3 -->
+        <div class="glass rounded-2xl p-4 space-y-2.5 border-amber-500/25">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-sm text-white">🏆 60秒クイズ TOP3</span>
+            <button type="button" onclick="NL.views.labo.openSub('speedQuiz')" class="text-xs font-bold text-amber-300 hover:underline">挑戦する ›</button>
+          </div>
+          ${quizTop3.length ? `
+            <div class="space-y-1.5">
+              ${quizTop3.map((r, idx) => {
+                const isMe = r.playerId === me.playerId;
+                return `
+                  <div class="px-2.5 py-2 rounded-xl bg-slate-900/80 border ${isMe ? 'border-amber-400/50 bg-amber-500/10' : 'border-slate-800'} flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="text-sm shrink-0">${medalIcons[idx] || `${r.rank}.`}</span>
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-white truncate">${esc(r.playerName)}</div>
+                        <div class="text-[10px] text-slate-400 font-mono">正解${r.correctCount}問 / 最大${r.maxCombo}連</div>
+                      </div>
+                    </div>
+                    <div class="text-sm font-black font-mono text-amber-300 shrink-0">${Number(r.score).toLocaleString()}<span class="text-[10px] font-bold ml-0.5">pt</span></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            <div onclick="NL.views.labo.openSub('speedQuiz')" class="p-3 rounded-xl bg-slate-900/80 border border-dashed border-slate-700 hover:border-amber-400/50 cursor-pointer text-center space-y-1 transition">
+              <div class="text-xs font-bold text-amber-300">まだ記録がありません</div>
+              <div class="text-[11px] text-slate-400">最初の初代チャンピオンになろう！</div>
+            </div>
+          `}
+        </div>
+
         <!-- 直近スケジュール -->
         <div class="glass rounded-2xl p-4 space-y-2.5">
           <div class="flex items-center justify-between">
             <span class="font-black text-sm text-white">📅 直近スケジュール</span>
-            <button type="button" onclick="NL.ui.switchTab('calendar')" class="text-xs font-bold text-cyan-400 hover:underline">日程一覧 ›</button>
+            <button type="button" onclick="NL.ui.switchTab('calendar')" class="text-xs font-bold text-cyan-400 hover:underline">一覧 ›</button>
           </div>
           ${upcomingEvents.length ? upcomingEvents.map(ev => `
             <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
@@ -236,29 +277,41 @@ NL.views.home = {
           <button type="button" onclick="NL.ui.switchTab('league')" class="text-xs font-bold text-cyan-400 hover:underline">成績詳細 ›</button>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          ${recentMatches.map(m => this.renderMatchCard(m, me.teamId)).join('') || '<p class="text-xs text-slate-400">まだ対局履歴がありません。</p>'}
+          ${recentMatches.map(m => this.renderMatchCard(m, me.teamId, true)).join('') || '<p class="text-xs text-slate-400">まだ対局履歴がありません。</p>'}
         </div>
       </div>
     `;
   },
 
-  renderMatchCard(m, highlightTeamId = '') {
+  renderMatchCard(m, highlightTeamId = '', showQuickFooter = false) {
     const esc = NL.state.esc;
     const isMyTeamInvolved = highlightTeamId && (m.results || []).some(r => r.teamId === highlightTeamId);
     const badge = m.mode === 'league'
       ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">公式戦</span>'
       : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">交流戦</span>';
 
+    const firstRes = (m.results && m.results[0]) || null;
+    const totalHands = (firstRes && firstRes.totalHands) ? Number(firstRes.totalHands) : null;
+    const commentsCount = NL.state.getMatchComments(m.matchId).length;
+    const paifuInfo = NL.state.parsePaifuInfo(m.paifuUrl);
+
     const rows = (m.results || []).map(r => {
       const p = NL.state.getPlayer(r.playerId);
       const t = NL.state.getTeam(r.teamId);
       const isMe = NL.state.me && r.playerId === NL.state.me.playerId;
+      const hasAgari = r.agari !== null && r.agari !== undefined && r.agari !== '';
+      const hasHouju = r.houju !== null && r.houju !== undefined && r.houju !== '';
+      const statChip = (hasAgari || hasHouju)
+        ? `<span class="text-[9px] text-slate-400 font-mono ml-1">(${hasAgari ? `和${r.agari}` : ''}${hasAgari && hasHouju ? '/' : ''}${hasHouju ? `銃${r.houju}` : ''})</span>`
+        : '';
+
       return `
         <div class="flex items-center justify-between text-xs py-1 ${isMe ? 'bg-cyan-500/10 -mx-1.5 px-1.5 rounded' : ''}">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="w-4 font-black ${r.rank === 1 ? 'text-amber-400' : 'text-slate-500'}">${r.rank}</span>
             <span class="font-bold text-slate-100 truncate">${esc(p ? p.name : '退会/不明')}</span>
             <span class="text-[10px] px-1 rounded shrink-0" style="background:${esc(t ? t.color : '#64748b')}25;color:${esc(t ? t.color : '#94a3b8')}">${esc(t ? t.shortName : '-')}</span>
+            ${statChip}
           </div>
           <div class="font-mono shrink-0">
             <span class="text-slate-400 mr-2">${Number(r.score).toLocaleString()}</span>
@@ -274,12 +327,30 @@ NL.views.home = {
           <div class="flex items-center gap-1.5 min-w-0">
             ${badge}
             <span class="font-bold text-xs text-white truncate">${esc(m.round)}</span>
+            ${totalHands ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono shrink-0">全${totalHands}局</span>` : ''}
           </div>
           <span class="text-[10px] text-slate-400 shrink-0">${esc(m.date)} ・ ${esc(m.venue)}</span>
         </div>
         <div class="divide-y divide-slate-800/70">${rows}</div>
         ${m.comment ? `<p class="text-[11px] text-slate-300 bg-slate-800/60 rounded-lg px-2.5 py-1.5 whitespace-pre-line break-words leading-relaxed">💬 ${esc(m.comment)}</p>` : ''}
-        ${m.paifuUrl ? `<a href="${esc(m.paifuUrl)}" target="_blank" rel="noopener" class="inline-block text-[11px] text-cyan-400 hover:underline">🔗 牌譜を見る</a>` : ''}
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div>
+            ${(!paifuInfo.empty && paifuInfo.valid) ? `
+              <a href="${esc(m.paifuUrl)}" target="_blank" rel="noopener"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-[11px] font-bold text-indigo-200 transition">
+                <span>🀄</span><span>${esc(paifuInfo.platform)}牌譜 ↗</span>
+              </a>
+            ` : ''}
+          </div>
+          ${showQuickFooter ? `
+            <button type="button" onclick="NL.views.league.openMatchDetailModal('${esc(m.matchId)}')"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-300 transition">
+              <span>💬 詳細・感想</span>
+              <span class="px-1.5 py-0.2 rounded-full bg-slate-950 text-cyan-300 font-mono text-[10px]">${commentsCount}</span>
+            </button>
+          ` : ''}
+        </div>
       </div>
     `;
   }
