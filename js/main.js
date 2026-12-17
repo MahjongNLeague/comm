@@ -1,12 +1,22 @@
 /**
- * N-LEAGUE アプリ起動・ナビゲーション・ドロワー・モーダル制御（Phase 1-9 対応版）
+ * N-LEAGUE アプリ起動・ナビゲーション・ドロワー・モーダル制御（Phase 3 対応版）
  */
 window.NL = window.NL || {};
 
 NL.ui = {
   _modalLocked: false,
 
+  stopBackgroundTasks() {
+    if (NL.views.speedQuiz && typeof NL.views.speedQuiz.unmount === 'function') {
+      NL.views.speedQuiz.unmount();
+    }
+  },
+
   switchTab(tab) {
+    if (tab !== 'labo') {
+      this.stopBackgroundTasks();
+    }
+
     NL.state.currentTab = tab;
     document.querySelectorAll('.tab-section').forEach(sec => sec.classList.add('hidden'));
     const target = document.getElementById('tab-' + tab);
@@ -80,6 +90,8 @@ NL.ui = {
         <div class="px-2 text-[10px] font-black text-slate-500 tracking-wider">CIRCLE</div>
         <button type="button" onclick="NL.ui.switchTab('directory')" class="drawer-item"><span>👥</span><span>チーム・選手一覧</span></button>
         <button type="button" onclick="NL.ui.switchTab('regulations')" class="drawer-item"><span>📜</span><span>公式レギュレーション</span></button>
+        <button type="button" onclick="NL.views.labo.openSub('speedQuiz')" class="drawer-item"><span>⏱️</span><span>60秒スピードクイズ</span></button>
+        <button type="button" onclick="NL.views.labo.openSub('aiAnalyzer')" class="drawer-item"><span>📸</span><span>AI牌姿解析</span></button>
         <button type="button" onclick="NL.views.labo.openSub('diagnosis')" class="drawer-item"><span>🔮</span><span>麻雀性格診断</span></button>
       </div>
 
@@ -109,7 +121,7 @@ NL.ui = {
         <button type="button" onclick="NL.api.copyText('${esc(directUrl)}', '専用アクセスURLをコピーしました！')" class="drawer-item">
           <span>🔑</span><span>専用アクセスURLをコピー</span>
         </button>
-        <button type="button" onclick="NL.auth.logout()" class="drawer-item text-rose-300">
+        <button type="button" onclick="NL.ui.stopBackgroundTasks(); NL.auth.logout()" class="drawer-item text-rose-300">
           <span>🚪</span><span>この端末からログアウト</span>
         </button>
       </div>
@@ -176,7 +188,16 @@ NL.main = {
     NL.views.league.render();
     NL.views.score.render();
     NL.views.calendar.render();
-    NL.views.labo.render();
+
+    const labo = NL.views.labo;
+    const sq = NL.views.speedQuiz;
+    const ai = NL.views.aiAnalyzer;
+    const keepQuizScreen = labo && labo.subTab === 'speedQuiz' && sq && (sq._screen === 'playing' || sq._screen === 'result');
+    const keepAiScreen = labo && labo.subTab === 'aiAnalyzer' && ai && (ai._analyzing || ai._response);
+    if (labo && !keepQuizScreen && !keepAiScreen) {
+      labo.render();
+    }
+
     NL.views.teamAdmin.renderCommunity();
     NL.views.teamAdmin.renderDirectory();
     NL.views.teamAdmin.renderRegulations();
