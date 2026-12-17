@@ -1,5 +1,5 @@
 /**
- * N-LEAGUE 状態管理・集計・個人詳細分析・牌譜URL判定・出欠管理（Phase 2 対応版）
+ * N-LEAGUE 状態管理・集計・個人詳細分析・牌譜URL判定・出欠管理（Phase 3 対応版）
  */
 window.NL = window.NL || {};
 
@@ -14,6 +14,7 @@ NL.state = {
   regulations: [],
   nanikiruQuestions: [],
   nanikiruVotes: [],
+  quizRankingTop10: [],
   leaderInvites: [],
   settings: {
     siteBaseUrl: '',
@@ -23,6 +24,7 @@ NL.state = {
     calendarSubscribeUrl: '',
     tileBaseUrl: './assets/tiles/',
     tileExt: '.png',
+    hasGeminiApiKey: false,
     maxAdmins: 4,
     adminCount: 0
   },
@@ -86,6 +88,7 @@ NL.state = {
     this.regulations = data.regulations || [];
     this.nanikiruQuestions = data.nanikiruQuestions || [];
     this.nanikiruVotes = data.nanikiruVotes || [];
+    this.quizRankingTop10 = Array.isArray(data.quizRankingTop10) ? data.quizRankingTop10 : [];
     this.leaderInvites = data.leaderInvites || [];
     this.settings = { ...this.settings, ...(data.settings || {}) };
     this.adminSettings = data.adminSettings || null;
@@ -287,7 +290,7 @@ NL.state = {
     return { teamsRanked, playersStats, labels, matches: filtered };
   },
 
-  /* ==================== 2-2: 個人詳細分析（着順分布・直近10戦・対戦相手別成績） ==================== */
+  /* ==================== 2-2: 個人詳細分析 ==================== */
   getPlayerAnalytics(playerId, mode = 'league') {
     const { playersStats, matches } = this.computeStats(mode);
     const base = playersStats.find(p => p.playerId === playerId) || {
@@ -419,7 +422,7 @@ NL.state = {
   /* ==================== 外部麻雀牌画像レンダラ ==================== */
   tileLabelText(code) {
     const c = String(code || '');
-    if (NL.config.TILE_LABELS[c]) return NL.config.TILE_LABELS[c].top;
+    if (NL.config && NL.config.TILE_LABELS && NL.config.TILE_LABELS[c]) return NL.config.TILE_LABELS[c].top;
     const isRed = c.endsWith('r');
     const clean = isRed ? c.slice(0, -1) : c;
     const m = clean.match(/^(man|pin|sho)(\d)$/);
@@ -456,7 +459,7 @@ NL.state = {
 
     wrap.classList.remove('tile-red-fallback');
     let html = '';
-    if (NL.config.TILE_LABELS[code]) {
+    if (NL.config && NL.config.TILE_LABELS && NL.config.TILE_LABELS[code]) {
       const t = NL.config.TILE_LABELS[code];
       html = `<span class="tile-text-fallback ${t.cls}">${t.top}</span>`;
     } else {
