@@ -1,11 +1,12 @@
 /**
- * N-LEAGUE N-LABO（日替わり何切る・外部牌画像・学習ロードマップ・診断統合）
+ * N-LEAGUE N-LABO（日替わり何切る・60秒クイズ・AI牌姿解析・性格診断・学習ロードマップ統合）
+ * Phase 3 対応版
  */
 window.NL = window.NL || {};
 NL.views = NL.views || {};
 
 NL.views.labo = {
-  subTab: 'nanikiru', // 'nanikiru' | 'diagnosis' | 'roadmap'
+  subTab: 'nanikiru', // 'nanikiru' | 'speedQuiz' | 'aiAnalyzer' | 'diagnosis' | 'roadmap'
   selectedQuestionId: '',
 
   ROADMAP_MODULES: [
@@ -38,12 +39,24 @@ NL.views.labo = {
     }
   ],
 
+  stopQuizIfRunning() {
+    if (NL.views.speedQuiz && typeof NL.views.speedQuiz.unmount === 'function') {
+      NL.views.speedQuiz.unmount();
+    }
+  },
+
   openSub(sub) {
+    if (sub !== 'speedQuiz') {
+      this.stopQuizIfRunning();
+    }
     this.subTab = sub;
     NL.ui.switchTab('labo');
   },
 
   setSub(sub) {
+    if (sub !== 'speedQuiz') {
+      this.stopQuizIfRunning();
+    }
     this.subTab = sub;
     this.render();
   },
@@ -60,23 +73,31 @@ NL.views.labo = {
     el.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-xl font-black text-white">📚 N-LABO（学習・診断）</h2>
-        <button type="button" onclick="NL.ui.switchTab('regulations')"
+        <button type="button" onclick="NL.views.labo.stopQuizIfRunning(); NL.ui.switchTab('regulations');"
           class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-cyan-300">
           📜 公式レギュレーション
         </button>
       </div>
 
-      <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900 border border-slate-800">
+      <div class="grid grid-cols-6 sm:grid-cols-5 gap-1.5 p-1 rounded-2xl bg-slate-900 border border-slate-800">
         <button type="button" onclick="NL.views.labo.setSub('nanikiru')"
-          class="py-2 rounded-xl text-xs font-bold transition ${this.subTab === 'nanikiru' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+          class="col-span-2 sm:col-span-1 py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${this.subTab === 'nanikiru' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
           🀄 何切る？
         </button>
+        <button type="button" onclick="NL.views.labo.setSub('speedQuiz')"
+          class="col-span-2 sm:col-span-1 py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${this.subTab === 'speedQuiz' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}">
+          ⏱️ 60秒クイズ
+        </button>
+        <button type="button" onclick="NL.views.labo.setSub('aiAnalyzer')"
+          class="col-span-2 sm:col-span-1 py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${this.subTab === 'aiAnalyzer' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+          📸 AI牌姿解析
+        </button>
         <button type="button" onclick="NL.views.labo.setSub('diagnosis')"
-          class="py-2 rounded-xl text-xs font-bold transition ${this.subTab === 'diagnosis' ? 'bg-purple-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+          class="col-span-3 sm:col-span-1 py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${this.subTab === 'diagnosis' ? 'bg-purple-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
           🔮 性格診断
         </button>
         <button type="button" onclick="NL.views.labo.setSub('roadmap')"
-          class="py-2 rounded-xl text-xs font-bold transition ${this.subTab === 'roadmap' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+          class="col-span-3 sm:col-span-1 py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${this.subTab === 'roadmap' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
           🗺️ ロードマップ
         </button>
       </div>
@@ -87,6 +108,18 @@ NL.views.labo = {
     const subEl = document.getElementById('labo-sub-container');
     if (this.subTab === 'nanikiru') {
       this.renderNanikiru(subEl);
+    } else if (this.subTab === 'speedQuiz') {
+      if (NL.views.speedQuiz && typeof NL.views.speedQuiz.mount === 'function') {
+        NL.views.speedQuiz.mount('labo-sub-container');
+      } else {
+        subEl.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-rose-300">speedQuiz.js が読み込まれていません。index.html の &lt;script&gt; 設定とキャッシュを確認してください。</div>`;
+      }
+    } else if (this.subTab === 'aiAnalyzer') {
+      if (NL.views.aiAnalyzer && typeof NL.views.aiAnalyzer.mount === 'function') {
+        NL.views.aiAnalyzer.mount('labo-sub-container');
+      } else {
+        subEl.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-rose-300">aiAnalyzer.js が読み込まれていません。index.html の &lt;script&gt; 設定とキャッシュを確認してください。</div>`;
+      }
     } else if (this.subTab === 'diagnosis') {
       NL.views.diagnosis.render(subEl);
     } else {
